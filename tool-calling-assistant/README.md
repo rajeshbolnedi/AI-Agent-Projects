@@ -1,5 +1,28 @@
 # Tool-Calling Assistant
 
+## System flow
+
+```mermaid
+flowchart TD
+    A[1. User types a question in the chat] --> B[2. Chat UI sends it to the agent loop]
+    B --> C[3. Loop sends the question and 3 tool schemas to the model]
+    C --> D{4. Does the model need a tool?}
+    D -->|No, tool_calls is empty| E[Answer with text]
+    D -->|Yes| F[5. Read the tool name and arguments]
+    F --> G{6. Are the inputs valid?}
+    G -->|No| H[Write a clear error message]
+    G -->|Yes| I[7. Run calculator, weather, or calendar]
+    I --> J{Did the tool succeed?}
+    J -->|Yes| K[8. Tool result, such as 84]
+    J -->|No| H
+    H --> L[9. Send the result or error back to the model]
+    K --> L
+    L --> M{10. Final text, or 5 steps used?}
+    M -->|Keep going| C
+    M -->|Done| N[11. Chat shows the answer and which tool ran]
+    E --> N
+```
+
 A chat helper that can use three tools:
 
 - a calculator
