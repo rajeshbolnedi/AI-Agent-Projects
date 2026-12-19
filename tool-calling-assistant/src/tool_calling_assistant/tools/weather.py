@@ -5,6 +5,21 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+from pydantic import BaseModel, Field, field_validator
+
+
+class WeatherArgs(BaseModel):
+    """Pydantic checks weather arguments before the tool is allowed to run."""
+
+    city: str = Field(..., min_length=1, max_length=80, description="City name, for example Paris")
+
+    @field_validator("city")
+    @classmethod
+    def strip_city(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("city cannot be empty")
+        return cleaned
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -79,5 +94,6 @@ WEATHER_TOOL: dict[str, Any] = {
         },
         "required": ["city"],
     },
+    "args_model": WeatherArgs,
     "handler": run_weather,
 }

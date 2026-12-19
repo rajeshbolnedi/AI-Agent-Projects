@@ -7,6 +7,26 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, Field, field_validator
+
+
+class CalendarArgs(BaseModel):
+    """Pydantic checks calendar arguments before the tool is allowed to run."""
+
+    date: str | None = Field(
+        default=None,
+        description="Date in YYYY-MM-DD. Defaults to today if omitted.",
+    )
+
+    @field_validator("date")
+    @classmethod
+    def validate_optional_date(cls, value: str | None) -> str | None:
+        if value is None or str(value).strip() == "":
+            return None
+        cleaned = str(value).strip()
+        date.fromisoformat(cleaned)
+        return cleaned
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 CALENDAR_PATH = PROJECT_ROOT / "data" / "calendar.json"
 
@@ -45,5 +65,6 @@ CALENDAR_TOOL: dict[str, Any] = {
         },
         "required": [],
     },
+    "args_model": CalendarArgs,
     "handler": run_calendar,
 }

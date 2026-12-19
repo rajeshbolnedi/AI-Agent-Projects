@@ -13,6 +13,27 @@ import ast
 import operator
 from typing import Any
 
+from pydantic import BaseModel, Field, field_validator
+
+
+class CalculatorArgs(BaseModel):
+    """Pydantic checks calculator arguments before the tool is allowed to run."""
+
+    expression: str = Field(
+        ...,
+        min_length=1,
+        max_length=200,
+        description="Math expression, for example 12 * 7",
+    )
+
+    @field_validator("expression")
+    @classmethod
+    def strip_expression(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("expression cannot be empty")
+        return cleaned
+
 _BIN_OPS = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -77,5 +98,6 @@ CALCULATOR_TOOL: dict[str, Any] = {
         },
         "required": ["expression"],
     },
+    "args_model": CalculatorArgs,
     "handler": run_calculator,
 }
