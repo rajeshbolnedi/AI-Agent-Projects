@@ -3,7 +3,7 @@
 ## System flow
 
 ```mermaid
-flowchart TD
+flowchart LR
     A[1. User types a question in the chat] --> B[2. Chat UI sends it to the agent loop]
     B --> C[3. Loop sends the question and 3 tool schemas to the model]
     C --> D{4. Does the model need a tool?}
