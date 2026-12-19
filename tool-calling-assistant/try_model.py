@@ -21,7 +21,7 @@ def show(prompt: str) -> None:
     # This is where we read the model's choice.
     # tool_calls present  -> the model asked our code to run a tool
     # tool_calls empty    -> the model answered with text
-    # Step 2 only prints that choice. Running the tool comes in Step 4.
+    # Step 2 only prints that choice. try_round_trip.py runs the tool in Step 4.
     if result["tool_calls"]:
         print("MODEL DECISION: call a tool")
         print(json.dumps(result["tool_calls"], indent=2))

@@ -22,6 +22,7 @@ class Settings:
     ollama_base_url: str
     ollama_model: str
     ollama_timeout_seconds: int
+    max_steps: int
 
     @property
     def active_model(self) -> str:
@@ -45,4 +46,5 @@ def get_settings() -> Settings:
         ollama_base_url=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
         ollama_model=os.getenv("OLLAMA_MODEL", "qwen3:4b"),
         ollama_timeout_seconds=int(os.getenv("OLLAMA_TIMEOUT_SECONDS", "600")),
+        max_steps=int(os.getenv("MAX_STEPS", "5")),
     )

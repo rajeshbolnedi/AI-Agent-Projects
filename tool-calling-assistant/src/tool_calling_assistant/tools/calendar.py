@@ -32,7 +32,8 @@ CALENDAR_PATH = PROJECT_ROOT / "data" / "calendar.json"
 
 
 def run_calendar(arguments: dict[str, Any]) -> str:
-    raw_date = str(arguments.get("date", "")).strip()
+    raw = arguments.get("date")
+    raw_date = str(raw).strip() if raw else ""
     day = date.fromisoformat(raw_date) if raw_date else date.today()
 
     payload = json.loads(CALENDAR_PATH.read_text(encoding="utf-8"))

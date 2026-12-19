@@ -68,16 +68,13 @@ def read_model_message(message: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def ask_model(
-    user_message: str,
+def chat_messages(
+    messages: list[dict[str, Any]],
     tools: list[dict[str, Any]],
     settings: Settings | None = None,
 ) -> dict[str, Any]:
+    """Send a full conversation, including tool results, and read the reply."""
     settings = settings or get_settings()
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": user_message},
-    ]
     if settings.llm_provider == "groq":
         raw = _ask_groq(messages, tools, settings)
     elif settings.llm_provider == "ollama":
@@ -92,6 +89,18 @@ def ask_model(
     parsed["model"] = settings.active_model
     parsed["request"] = {"messages": messages, "tools": tools}
     return parsed
+
+
+def ask_model(
+    user_message: str,
+    tools: list[dict[str, Any]],
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": user_message},
+    ]
+    return chat_messages(messages, tools, settings)
 
 
 def _ask_groq(

@@ -31,6 +31,13 @@ def validate_tool_arguments(name: str, arguments: dict[str, Any]) -> BaseModel:
     return args_model.model_validate(arguments)
 
 
+def run_tool(name: str, arguments: dict[str, Any]) -> str:
+    """Step 4: validate first, then run the matching Python handler."""
+    parsed = validate_tool_arguments(name, arguments)
+    handler = TOOLS[name]["handler"]
+    return handler(parsed.model_dump())
+
+
 def format_validation_error(exc: ValidationError) -> str:
     details = "; ".join(
         f"{'.'.join(str(part) for part in err['loc'])}: {err['msg']}"
