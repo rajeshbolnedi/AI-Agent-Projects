@@ -4,4 +4,4 @@ Workspace for AI agent projects.
 
 ## Project 01 — Tool-Calling Assistant
 
-Learning rebuild in [`tool-calling-assistant/`](tool-calling-assistant/). Currently on Step 5: loop until a final answer, max 5 steps.
+Learning rebuild in [`tool-calling-assistant/`](tool-calling-assistant/). All 7 steps are done: tools, model calls, Pydantic checks, tool results, a 5-step loop, error messages, and a chat UI.

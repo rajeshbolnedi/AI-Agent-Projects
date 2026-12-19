@@ -19,7 +19,8 @@ from tool_calling_assistant.config import Settings, get_settings
 SYSTEM_PROMPT = (
     "You are a helpful assistant with three tools: calculator, get_weather, "
     "and list_calendar_events. Call a tool only when the user needs math, "
-    "weather, or calendar events. Otherwise answer directly."
+    "weather, or calendar events. Otherwise answer directly. "
+    "If a tool returns an error, explain it simply. Do not invent weather or calendar data."
 )
 
 

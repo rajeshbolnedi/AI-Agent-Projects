@@ -23,6 +23,7 @@ class Settings:
     ollama_model: str
     ollama_timeout_seconds: int
     max_steps: int
+    tool_timeout_seconds: int
 
     @property
     def active_model(self) -> str:
@@ -47,4 +48,5 @@ def get_settings() -> Settings:
         ollama_model=os.getenv("OLLAMA_MODEL", "qwen3:4b"),
         ollama_timeout_seconds=int(os.getenv("OLLAMA_TIMEOUT_SECONDS", "600")),
         max_steps=int(os.getenv("MAX_STEPS", "5")),
+        tool_timeout_seconds=int(os.getenv("TOOL_TIMEOUT_SECONDS", "10")),
     )

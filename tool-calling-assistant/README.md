@@ -8,7 +8,7 @@ This project is a chat helper that can use three tools:
 
 The model does **not** do the math or look up the weather itself. It asks our Python code to run a tool. Then our code sends the result back, and the model writes the answer.
 
-We built this one step at a time. Steps 1 to 5 are done. Steps 6 and 7 are still ahead.
+We built this one step at a time. All 7 steps are done.
 
 ## The big idea
 
@@ -141,6 +141,36 @@ python try_loop.py "Hello! How are you?"
 
 File: `agent/loop.py`
 
+## Step 6 — If a tool fails, tell the model clearly
+
+Tools can fail. Examples:
+
+- the model sent bad inputs
+- the weather lookup took too long
+- the city does not exist
+
+Instead of crashing, we turn the failure into a short message and send that message back to the model. The model can then explain the problem to you. It should not invent weather or calendar data.
+
+Try it:
+
+```powershell
+python try_errors.py
+```
+
+Files: `agent/errors.py`, plus the error handling in `agent/loop.py`
+
+## Step 7 — Add a chat screen
+
+The last step is a simple chat page. You type a question, see the answer, and see which tool was used.
+
+```powershell
+streamlit run src/tool_calling_assistant/ui.py
+```
+
+Then open the local URL Streamlit prints.
+
+File: `ui.py`
+
 ## How to run the current project
 
 ```powershell
@@ -148,11 +178,7 @@ cd "C:\AI Agents\tool-calling-assistant"
 .\.venv\Scripts\Activate.ps1
 $env:PYTHONPATH = "src"
 python try_loop.py
+streamlit run src/tool_calling_assistant/ui.py
 ```
 
 Put your Groq key in `.env`. A blank example is in `.env.example`.
-
-## What is still left
-
-6. If a tool fails, send a clear error message back to the model
-7. Add a chat screen that shows which tool was used

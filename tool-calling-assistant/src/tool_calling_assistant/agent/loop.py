@@ -1,10 +1,11 @@
-"""Step 5: keep talking to the model until a final answer, or 5 steps.
+"""Steps 5 and 6: loop until a final answer, and send tool failures back to the model.
 
 Each step:
 1. send the conversation and tool list to the model
 2. if tool_calls is empty, the model answered with text -> stop
 3. if the model asked for tools, validate, run, and send results back
-4. repeat, but never more than max_steps
+4. if a tool fails, send a clear error message back instead of crashing
+5. repeat, but never more than max_steps
 """
 
 from __future__ import annotations
@@ -12,15 +13,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pydantic import ValidationError
-
+from tool_calling_assistant.agent.errors import format_tool_error
 from tool_calling_assistant.config import Settings, get_settings
 from tool_calling_assistant.llm.client import SYSTEM_PROMPT, chat_messages
-from tool_calling_assistant.tools.registry import (
-    format_validation_error,
-    list_tool_schemas,
-    run_tool,
-)
+from tool_calling_assistant.tools.registry import list_tool_schemas, run_tool
 
 
 def assistant_tool_message(result: dict[str, Any], provider: str) -> dict[str, Any]:
@@ -59,7 +55,17 @@ def run_agent(
     # The step limit is the safety rail. Without it, a confused model
     # could keep requesting tools forever.
     for step in range(1, settings.max_steps + 1):
-        response = chat_messages(messages, tools, settings)
+        try:
+            response = chat_messages(messages, tools, settings)
+        except Exception as exc:  # noqa: BLE001 - model/network failures should be readable
+            return {
+                "answer": f"The model request failed: {exc}",
+                "steps": step,
+                "stopped_reason": "error",
+                "tool_runs": tool_runs,
+                "provider": settings.llm_provider,
+                "model": settings.active_model,
+            }
 
         # Empty tool_calls means the model answered with text. Stop.
         if not response["tool_calls"]:
@@ -76,16 +82,15 @@ def run_agent(
 
         for call in response["tool_calls"]:
             try:
-                output = run_tool(call["name"], call["arguments"])
+                output = run_tool(
+                    call["name"],
+                    call["arguments"],
+                    timeout_seconds=settings.tool_timeout_seconds,
+                )
                 ok = True
                 error = None
-            except ValidationError as exc:
-                # Step 6 will send this error back to the model.
-                output = format_validation_error(exc)
-                ok = False
-                error = output
-            except Exception as exc:  # noqa: BLE001 - keep the loop readable
-                output = f"Tool {call['name']} failed: {exc}"
+            except Exception as exc:  # noqa: BLE001 - Step 6 sends failures back to the model
+                output = format_tool_error(call["name"], exc)
                 ok = False
                 error = output
 
@@ -99,17 +104,8 @@ def run_agent(
                     "error": error,
                 }
             )
-
-            if not ok:
-                return {
-                    "answer": output,
-                    "steps": step,
-                    "stopped_reason": "error",
-                    "tool_runs": tool_runs,
-                    "provider": response["provider"],
-                    "model": response["model"],
-                }
-
+            # Always send the tool result back, even when it is an error.
+            # The model can then explain the problem to the user.
             messages.append(
                 {
                     "role": "tool",

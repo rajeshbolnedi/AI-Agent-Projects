@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeout
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -31,11 +33,23 @@ def validate_tool_arguments(name: str, arguments: dict[str, Any]) -> BaseModel:
     return args_model.model_validate(arguments)
 
 
-def run_tool(name: str, arguments: dict[str, Any]) -> str:
-    """Step 4: validate first, then run the matching Python handler."""
+def run_tool(
+    name: str,
+    arguments: dict[str, Any],
+    timeout_seconds: int = 10,
+) -> str:
+    """Step 4: validate first, then run the matching Python handler.
+
+    Step 6 adds a timeout so a stuck tool cannot hang the loop.
+    """
     parsed = validate_tool_arguments(name, arguments)
     handler = TOOLS[name]["handler"]
-    return handler(parsed.model_dump())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(handler, parsed.model_dump())
+        try:
+            return future.result(timeout=timeout_seconds)
+        except FuturesTimeout as exc:
+            raise TimeoutError(f"timed out after {timeout_seconds}s") from exc
 
 
 def format_validation_error(exc: ValidationError) -> str:
