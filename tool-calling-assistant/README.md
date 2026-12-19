@@ -2,33 +2,37 @@
 
 We are rebuilding this project one spec step at a time.
 
-Current step: **1. Define 3 tools with names, descriptions, and JSON schemas.**
+Current step: **2. Send the user message and the tool list to the model, then read its tool-call request.**
 
-There is no model, agent loop, or chat UI yet. The tools must work on their own first.
+Step 2 does **not** run tools yet. It only shows whether the model answered directly or asked for a tool.
 
-## Step 1 files
+## Files so far
 
 ```text
-src/tool_calling_assistant/tools/
-  calculator.py   math
-  weather.py      Open-Meteo, no API key
-  calendar.py     data/calendar.json
-  registry.py     the list of tools the model will later see
-try_tools.py      run the tools by hand, without a model
+src/tool_calling_assistant/tools/     Step 1: calculator, weather, calendar, registry
+src/tool_calling_assistant/config.py  Step 2: model settings from .env
+src/tool_calling_assistant/llm/       Step 2: send messages + tools, read the reply
+try_tools.py                          Step 1 check, no model
+try_model.py                          Step 2 check, model reply only
 ```
 
-## Try Step 1
+## Try Step 2
 
 ```powershell
 cd "C:\AI Agents\tool-calling-assistant"
 .\.venv\Scripts\Activate.ps1
 $env:PYTHONPATH = "src"
-python try_tools.py
+python try_model.py
+python try_model.py "What's the weather in Paris?"
 ```
+
+You should see two kinds of replies:
+
+- `What is 12 * 7?` → the model requests `calculator`
+- `Hello! How are you?` → the model answers with text and no tool
 
 ## Later steps (not built yet)
 
-2. Send the user message and tool list to the model
 3. Validate arguments with Pydantic
 4. Run the tool and send the result back
 5. Loop until a final answer, max 5 steps
