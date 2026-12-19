@@ -23,6 +23,18 @@ flowchart LR
     E --> N
 ```
 
+## Implementation flow
+
+```mermaid
+flowchart LR
+    S1[1. Make the tools based on requirements] --> S2[2. Ask the model by sending user message and the tool list]
+    S2 --> S3[3. Check the inputs, add Pydantic validation]
+    S3 --> S4[4. Run the tool and send the result back]
+    S4 --> S5[5. Repeat until done]
+    S5 --> S6[6. If a tool fails, tell the model clearly]
+    S6 --> S7[7. Add a chat screen]
+```
+
 A chat helper that can use three tools:
 
 - a calculator
