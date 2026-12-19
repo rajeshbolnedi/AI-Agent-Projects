@@ -1,0 +1,52 @@
+{
+  "events": [
+    {
+      "id": "evt-1",
+      "title": "Weekend project kickoff",
+      "date": "2026-12-19",
+      "start": "10:00",
+      "end": "11:00",
+      "location": "Home office"
+    },
+    {
+      "id": "evt-2",
+      "title": "Grocery run",
+      "date": "2026-12-19",
+      "start": "17:30",
+      "end": "18:15",
+      "location": "Market"
+    },
+    {
+      "id": "evt-3",
+      "title": "Study: function calling",
+      "date": "2026-12-20",
+      "start": "14:00",
+      "end": "16:00",
+      "location": "Library"
+    },
+    {
+      "id": "evt-4",
+      "title": "Dentist",
+      "date": "2026-12-21",
+      "start": "09:00",
+      "end": "09:45",
+      "location": "Downtown clinic"
+    },
+    {
+      "id": "evt-5",
+      "title": "Team standup",
+      "date": "2026-12-22",
+      "start": "09:30",
+      "end": "09:50",
+      "location": "Zoom"
+    },
+    {
+      "id": "evt-6",
+      "title": "Holiday dinner",
+      "date": "2026-12-24",
+      "start": "19:00",
+      "end": "21:30",
+      "location": "Family home"
+    }
+  ]
+}
