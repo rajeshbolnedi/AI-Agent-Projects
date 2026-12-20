@@ -22,6 +22,7 @@ def ask_text(
     system_prompt: str,
     user_message: str,
     settings: Settings | None = None,
+    max_tokens: int = 512,
 ) -> str:
     """Send one system prompt and one user message. Return the model text."""
     settings = settings or get_settings()
@@ -29,10 +30,15 @@ def ask_text(
         raise ValueError(
             f"Unknown LLM_PROVIDER '{settings.llm_provider}'. Step 1 uses groq."
         )
-    return _ask_groq(system_prompt, user_message, settings)
+    return _ask_groq(system_prompt, user_message, settings, max_tokens)
 
 
-def _ask_groq(system_prompt: str, user_message: str, settings: Settings) -> str:
+def _ask_groq(
+    system_prompt: str,
+    user_message: str,
+    settings: Settings,
+    max_tokens: int,
+) -> str:
     if not settings.groq_api_key:
         raise ValueError("GROQ_API_KEY is missing. Add it to .env.")
 
@@ -43,7 +49,7 @@ def _ask_groq(system_prompt: str, user_message: str, settings: Settings) -> str:
             {"role": "user", "content": user_message},
         ],
         "temperature": 0.2,
-        "max_tokens": 512,
+        "max_tokens": max_tokens,
     }
     url = f"{settings.groq_base_url.rstrip('/')}/chat/completions"
     headers = {

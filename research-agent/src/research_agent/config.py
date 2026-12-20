@@ -3,6 +3,7 @@
 Step 1 reads the model settings.
 Step 2 also reads the Tavily search settings.
 Step 3 also reads the page fetch settings.
+Step 4 also reads the fact extraction settings.
 """
 
 from __future__ import annotations
@@ -33,6 +34,9 @@ class Settings:
     page_timeout_seconds: int
     min_page_chars: int
     max_page_chars: int
+    max_fact_pages: int
+    max_facts_per_page: int
+    fact_page_chars: int
 
 
 def get_settings() -> Settings:
@@ -54,4 +58,7 @@ def get_settings() -> Settings:
         page_timeout_seconds=int(os.getenv("PAGE_TIMEOUT_SECONDS", "15")),
         min_page_chars=int(os.getenv("MIN_PAGE_CHARS", "400")),
         max_page_chars=int(os.getenv("MAX_PAGE_CHARS", "8000")),
+        max_fact_pages=int(os.getenv("MAX_FACT_PAGES", "5")),
+        max_facts_per_page=int(os.getenv("MAX_FACTS_PER_PAGE", "3")),
+        fact_page_chars=int(os.getenv("FACT_PAGE_CHARS", "2500")),
     )
