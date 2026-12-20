@@ -20,8 +20,17 @@ SYSTEM_PROMPT = (
     "You are a helpful assistant with three tools: calculator, get_weather, "
     "and list_calendar_events. Call a tool only when the user needs math, "
     "weather, or calendar events. Otherwise answer directly. "
+    "Use the earlier conversation when the user asks a follow-up. "
     "If a tool returns an error, explain it simply. Do not invent weather or calendar data."
 )
+
+
+class ModelCallError(Exception):
+    """A model request failed. The detail is for logs, not for the chat."""
+
+    def __init__(self, detail: str):
+        super().__init__(detail)
+        self.detail = detail
 
 
 def _parse_arguments(raw: Any) -> dict[str, Any]:
@@ -85,7 +94,10 @@ def chat_messages(
 
     # After the model replies, read_model_message() checks whether it
     # answered with text or asked your code to run a tool.
-    parsed = read_model_message(raw["message"])
+    try:
+        parsed = read_model_message(raw["message"])
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise ModelCallError(f"Could not read model reply: {exc}") from exc
     parsed["provider"] = settings.llm_provider
     parsed["model"] = settings.active_model
     parsed["request"] = {"messages": messages, "tools": tools}
@@ -128,11 +140,16 @@ def _ask_groq(
         "Authorization": f"Bearer {settings.groq_api_key}",
         "Content-Type": "application/json",
     }
-    with httpx.Client(timeout=settings.groq_timeout_seconds) as client:
-        response = client.post(url, json=payload, headers=headers)
-        if response.is_error:
-            raise RuntimeError(f"Groq returned {response.status_code}: {response.text[:500]}")
-        data = response.json()
+    try:
+        with httpx.Client(timeout=settings.groq_timeout_seconds) as client:
+            response = client.post(url, json=payload, headers=headers)
+            if response.is_error:
+                raise ModelCallError(
+                    f"Groq returned HTTP {response.status_code}: {response.text[:500]}"
+                )
+            data = response.json()
+    except httpx.HTTPError as exc:
+        raise ModelCallError(f"Groq request failed: {exc}") from exc
 
     choice = (data.get("choices") or [{}])[0]
     return {"message": choice.get("message") or {}, "raw": data}
@@ -153,8 +170,14 @@ def _ask_ollama(
         "think": False,
     }
     url = f"{settings.ollama_base_url.rstrip('/')}/api/chat"
-    with httpx.Client(timeout=settings.ollama_timeout_seconds) as client:
-        response = client.post(url, json=payload)
-        response.raise_for_status()
-        data = response.json()
+    try:
+        with httpx.Client(timeout=settings.ollama_timeout_seconds) as client:
+            response = client.post(url, json=payload)
+            if response.is_error:
+                raise ModelCallError(
+                    f"Ollama returned HTTP {response.status_code}: {response.text[:500]}"
+                )
+            data = response.json()
+    except httpx.HTTPError as exc:
+        raise ModelCallError(f"Ollama request failed: {exc}") from exc
     return {"message": data.get("message") or {}, "raw": data}

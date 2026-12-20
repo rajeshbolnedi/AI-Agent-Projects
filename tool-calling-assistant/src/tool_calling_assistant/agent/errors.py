@@ -1,9 +1,24 @@
-"""Step 6: turn tool failures into clear messages the model can read."""
+"""Step 6: turn tool failures into clear messages the model can read.
+
+Also keep model-call failures safe for the chat. The detailed error goes to logs.
+"""
 
 from __future__ import annotations
 
 import httpx
 from pydantic import ValidationError
+
+SAFE_MODEL_ERROR = "The model request failed. Please try again."
+
+
+def user_facing_model_error(exc: Exception) -> str:
+    """Return a short chat message. Do not include provider response text."""
+    text = str(exc)
+    if "GROQ_API_KEY is missing" in text:
+        return "The Groq API key is missing. Add GROQ_API_KEY to .env."
+    if "Unknown LLM_PROVIDER" in text:
+        return "The model provider setting is invalid. Use groq or ollama."
+    return SAFE_MODEL_ERROR
 
 
 def format_tool_error(tool_name: str, exc: Exception) -> str:
@@ -28,7 +43,7 @@ def format_tool_error(tool_name: str, exc: Exception) -> str:
         )
     if isinstance(exc, httpx.HTTPError):
         return (
-            f"Tool {tool_name} failed because the weather service returned an error: {exc}. "
+            f"Tool {tool_name} failed because the weather service returned an error. "
             "Tell the user the service is unavailable."
         )
     return f"Tool {tool_name} failed: {exc}"

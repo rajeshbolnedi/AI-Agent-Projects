@@ -4,23 +4,27 @@
 
 ```mermaid
 flowchart LR
-    A[1. User types a question in the chat] --> B[2. Chat UI sends it to the agent loop]
-    B --> C[3. Loop sends the question and 3 tool schemas to the model]
-    C --> D{4. Does the model need a tool?}
-    D -->|No, tool_calls is empty| E[Answer with text]
-    D -->|Yes| F[5. Read the tool name and arguments]
-    F --> G{6. Are the inputs valid?}
-    G -->|No| H[Write a clear error message]
-    G -->|Yes| I[7. Run calculator, weather, or calendar]
-    I --> J{Did the tool succeed?}
-    J -->|Yes| K[8. Tool result, such as 84]
-    J -->|No| H
-    H --> L[9. Send the result or error back to the model]
-    K --> L
-    L --> M{10. Final text, or 5 steps used?}
-    M -->|Keep going| C
-    M -->|Done| N[11. Chat shows the answer and which tool ran]
-    E --> N
+    A[1. User types a question in the chat] --> B[2. Chat UI sends the question and earlier turns]
+    B --> C[3. Loop sends history, the question, and 3 tool schemas to the model]
+    C --> D{4. Did the model call fail?}
+    D -->|Yes| SAFE[Show a short error and keep details in the log]
+    D -->|No| E{5. Does the model need a tool?}
+    E -->|No, tool_calls is empty| F[Answer with text]
+    E -->|Yes| G[6. Read the tool name and arguments]
+    G --> H{7. Are the inputs valid?}
+    H -->|No| I[Write a clear error message]
+    H -->|Yes| J[8. Run calculator, weather, or calendar]
+    J --> K{Did the tool succeed?}
+    K -->|Yes| L[9. Tool result, such as 84]
+    K -->|No| I
+    I --> M[10. Send the result or error back to the model]
+    L --> M
+    M --> N{11. Final text, or 5 steps used?}
+    N -->|Keep going| C
+    N -->|Done| O[12. Chat shows the answer, tool used, and request id]
+    F --> O
+    SAFE --> P[13. Write the request to logs/agent.jsonl]
+    O --> P
 ```
 
 ## Implementation flow
@@ -33,13 +37,14 @@ flowchart LR
     S4 --> S5[5. Repeat until done]
     S5 --> S6[6. If a tool fails, tell the model clearly]
     S6 --> S7[7. Add a chat screen]
+    S7 --> S8[8. Remember chat, write logs, show safe errors]
 ```
 
 ## File flow
 
 ```mermaid
 flowchart LR
-    UI[ui.py] -->|1. user question| LOOP[agent/loop.py]
+    UI[ui.py] -->|1. question and earlier turns| LOOP[agent/loop.py]
     LOOP -->|2. load settings| CFG[config.py]
     CFG --> ENV[.env]
     ENV --> CFG
@@ -63,14 +68,18 @@ flowchart LR
     CAL --> REG
     REG -->|6. tool result| LOOP
 
-    LOOP -->|on failure| ERR[agent/errors.py]
-    ERR -->|clear error message| LOOP
+    LOOP -->|tool failure| ERR[agent/errors.py]
+    ERR -->|clear tool error for the model| LOOP
+    LOOP -->|model call failure| ERR
+    ERR -->|short chat error| LOOP
 
     LOOP -->|7. send result back| LLM
     LLM --> MODEL
     MODEL -->|8. final answer| LLM
     LLM --> LOOP
-    LOOP -->|9. show answer and tool used| UI
+    LOOP -->|9. write request log| LOGS[logging_setup.py]
+    LOGS --> FILE[logs/agent.jsonl]
+    LOOP -->|10. show answer, tool used, request id| UI
 ```
 
 A chat helper that can use three tools:
@@ -106,8 +115,11 @@ Try these questions:
 - `What's the weather in Paris?` — calls `get_weather`
 - `What's on my calendar on 2026-12-19?` — calls `list_calendar_events`
 - `Hello! How are you?` — answers with text and shows that no tool was called
+- After a calendar answer, ask `What time does it start?` — uses the earlier turn
 
-The chat shows the tool name, the arguments, and the result under the answer.
+The chat shows the tool name, the arguments, the result, and a request id under the answer.
+
+The chat remembers earlier turns, so a follow-up can use the previous question. Each request writes JSON lines to `logs/agent.jsonl`. If the model call fails, the chat shows a short message. The detailed error stays in the log.
 
 To use the local model instead of Groq, set `LLM_PROVIDER=ollama` in `.env` and run `ollama pull qwen3:4b`.
 
@@ -115,10 +127,11 @@ To use the local model instead of Groq, set `LLM_PROVIDER=ollama` in `.env` and 
 
 Think of the model as a person who can talk, and the tools as machines.
 
-1. You ask a question.
+1. You ask a question. The chat also sends the earlier turns.
 2. The model decides: "I can answer this myself" or "I need a tool."
 3. If it needs a tool, our code checks the request, runs the tool, and hands the result back.
 4. The model uses that result to write the final answer.
+5. The loop writes a log line for the request, the tool, and the answer.
 
 ```text
 You: What is 12 * 7?
@@ -220,31 +233,39 @@ The chat page is the same loop with a screen on top. You type a question, see th
 
 File: `src/tool_calling_assistant/ui.py`
 
+### After step 7 — Remember chat, write logs, show safe errors
+
+The chat now sends earlier turns into the loop, so a follow-up like `What time does it start?` can use the last answer. Each request writes to `logs/agent.jsonl`. If Groq or Ollama fails, the chat shows a short message. The detailed error stays in the log.
+
+Files: `src/tool_calling_assistant/ui.py`, `src/tool_calling_assistant/agent/loop.py`, `src/tool_calling_assistant/logging_setup.py`, `src/tool_calling_assistant/agent/errors.py`
+
 ## What each file does
 
 | File | Job |
 |---|---|
-| `ui.py` | Chat screen. Takes the question, calls the loop, shows the answer and which tool ran. |
-| `agent/loop.py` | Asks the model, runs tools, and repeats until a final answer. |
+| `ui.py` | Chat screen. Sends the question and earlier turns, then shows the answer, tool used, and request id. |
+| `agent/loop.py` | Keeps recent chat history, asks the model, runs tools, writes logs, and repeats until a final answer. |
 | `llm/client.py` | Sends messages and tool schemas to Groq or Ollama, then reads text or a tool request. |
 | `config.py` | Reads `.env`: provider, model, API key, max steps, timeouts. |
 | `tools/registry.py` | Holds the 3 tools, checks arguments with Pydantic, then runs the matching tool. |
 | `tools/calculator.py` | Does the math in Python. |
 | `tools/weather.py` | Calls Open-Meteo for a city. |
 | `tools/calendar.py` | Reads `data/calendar.json`. |
-| `agent/errors.py` | Turns a tool failure into a clear message for the model. |
+| `agent/errors.py` | Turns a tool failure into a clear message for the model, and a model failure into a short chat message. |
+| `logging_setup.py` | Writes one JSON line per request event to `logs/agent.jsonl`. |
 | `.env` | Local secrets and settings. Git ignores this file. |
 | `data/calendar.json` | The calendar events. |
+| `logs/agent.jsonl` | Request, tool, and error logs. Git ignores this file. |
 
 ## One question, file by file
 
 Example: `What's the weather in Paris?`
 
 1. **`ui.py`**  
-   You type the question. The UI calls `run_agent("What's the weather in Paris?")`.
+   You type the question. The UI calls `run_agent("What's the weather in Paris?", history=...)` and also sends the earlier turns.
 
 2. **`agent/loop.py`**  
-   The loop loads settings from `config.py`, loads the 3 tool schemas from `tools/registry.py`, and starts a conversation with the system prompt plus your question.
+   The loop loads settings from `config.py`, loads the 3 tool schemas from `tools/registry.py`, writes a start line to `logs/agent.jsonl`, and starts a conversation with the system prompt, earlier turns, and your question.
 
 3. **`llm/client.py`**  
    The loop asks the model. `client.py` reads Groq/Ollama settings from `config.py` and sends the question plus the tool list. The model replies: please run `get_weather` with `city=Paris`.
@@ -262,9 +283,11 @@ Example: `What's the weather in Paris?`
    The model now has the real weather. It writes the final answer in normal language. `tool_calls` is empty, so the loop stops.
 
 8. **Back to `ui.py`**  
-   The UI shows the model's sentence, and under it: which tool ran, the arguments, and the tool result.
+   The loop writes the end of the request to `logs/agent.jsonl`. The UI shows the model's sentence, and under it: which tool ran, the arguments, the tool result, and the request id.
 
 If the city is fake, validation fails, or Open-Meteo times out, `agent/loop.py` catches the error and asks `agent/errors.py` for a clear message. That message goes back to `llm/client.py`. The model then explains the problem.
+
+If the model call itself fails, the chat shows a short message such as `The model request failed. Please try again.` The detailed error stays in the log.
 
 Math goes `registry.py` → `calculator.py`. Calendar goes `registry.py` → `calendar.py` → `data/calendar.json`. A greeting like `Hello!` never enters the tools folder. `client.py` returns text on the first model call, and `ui.py` shows "No tool was called."
 
@@ -277,8 +300,10 @@ src/tool_calling_assistant/
   llm/client.py      talk to Groq or Ollama
   agent/loop.py      the 5-step loop
   agent/errors.py    clear failure messages
+  logging_setup.py   write logs/agent.jsonl
   ui.py              Streamlit chat
 data/calendar.json   local calendar events
+logs/agent.jsonl     request and tool logs
 try_tools.py         Step 1
 try_model.py         Step 2
 try_validate.py      Step 3

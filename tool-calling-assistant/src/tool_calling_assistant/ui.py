@@ -33,13 +33,17 @@ for item in st.session_state.messages:
 
 prompt = st.chat_input("Ask about math, weather, or your calendar")
 if prompt:
+    history = [
+        {"role": item["role"], "content": item["content"]}
+        for item in st.session_state.messages
+    ]
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.write(prompt)
 
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
-            result = run_agent(prompt)
+            result = run_agent(prompt, history=history)
         st.write(result["answer"])
         if result["tool_runs"]:
             for call in result["tool_runs"]:
@@ -51,7 +55,10 @@ if prompt:
                 )
         else:
             st.caption("No tool was called.")
-        st.caption(f"Steps: {result['steps']} · Stopped: {result['stopped_reason']}")
+        st.caption(
+            f"Steps: {result['steps']} · Stopped: {result['stopped_reason']} · "
+            f"Request: {result.get('request_id', '-')}"
+        )
 
     st.session_state.messages.append(
         {
