@@ -77,12 +77,12 @@ def extract_facts_from_page(
 
 def _ask_for_facts(user_message: str, settings: Settings) -> str:
     try:
-        return ask_text(FACT_SYSTEM_PROMPT, user_message, settings, max_tokens=1024)
+        return ask_text(FACT_SYSTEM_PROMPT, user_message, settings, max_tokens=800)
     except ModelCallError as exc:
         if "429" not in exc.detail:
             raise
         time.sleep(12)
-        return ask_text(FACT_SYSTEM_PROMPT, user_message, settings, max_tokens=1024)
+        return ask_text(FACT_SYSTEM_PROMPT, user_message, settings, max_tokens=800)
 
 
 def parse_fact_list(
