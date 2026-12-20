@@ -35,6 +35,44 @@ flowchart LR
     S6 --> S7[7. Add a chat screen]
 ```
 
+## File flow
+
+```mermaid
+flowchart LR
+    UI[ui.py] -->|1. user question| LOOP[agent/loop.py]
+    LOOP -->|2. load settings| CFG[config.py]
+    CFG --> ENV[.env]
+    ENV --> CFG
+    CFG --> LOOP
+
+    LOOP -->|3. ask the model| LLM[llm/client.py]
+    LLM --> MODEL[Groq or Ollama]
+    MODEL -->|4. tool request| LLM
+    LLM --> LOOP
+
+    LOOP -->|5. run the tool| REG[tools/registry.py]
+    REG -->|math| CALC[calculator.py]
+    REG -->|weather| WEA[weather.py]
+    REG -->|calendar| CAL[calendar.py]
+    WEA --> OM[Open-Meteo]
+    OM --> WEA
+    CAL --> JSON[data/calendar.json]
+    JSON --> CAL
+    CALC --> REG
+    WEA --> REG
+    CAL --> REG
+    REG -->|6. tool result| LOOP
+
+    LOOP -->|on failure| ERR[agent/errors.py]
+    ERR -->|clear error message| LOOP
+
+    LOOP -->|7. send result back| LLM
+    LLM --> MODEL
+    MODEL -->|8. final answer| LLM
+    LLM --> LOOP
+    LOOP -->|9. show answer and tool used| UI
+```
+
 A chat helper that can use three tools:
 
 - a calculator
@@ -181,6 +219,54 @@ Files: `src/tool_calling_assistant/agent/errors.py` and the error handling in `a
 The chat page is the same loop with a screen on top. You type a question, see the answer, and see which tool was used.
 
 File: `src/tool_calling_assistant/ui.py`
+
+## What each file does
+
+| File | Job |
+|---|---|
+| `ui.py` | Chat screen. Takes the question, calls the loop, shows the answer and which tool ran. |
+| `agent/loop.py` | Asks the model, runs tools, and repeats until a final answer. |
+| `llm/client.py` | Sends messages and tool schemas to Groq or Ollama, then reads text or a tool request. |
+| `config.py` | Reads `.env`: provider, model, API key, max steps, timeouts. |
+| `tools/registry.py` | Holds the 3 tools, checks arguments with Pydantic, then runs the matching tool. |
+| `tools/calculator.py` | Does the math in Python. |
+| `tools/weather.py` | Calls Open-Meteo for a city. |
+| `tools/calendar.py` | Reads `data/calendar.json`. |
+| `agent/errors.py` | Turns a tool failure into a clear message for the model. |
+| `.env` | Local secrets and settings. Git ignores this file. |
+| `data/calendar.json` | The calendar events. |
+
+## One question, file by file
+
+Example: `What's the weather in Paris?`
+
+1. **`ui.py`**  
+   You type the question. The UI calls `run_agent("What's the weather in Paris?")`.
+
+2. **`agent/loop.py`**  
+   The loop loads settings from `config.py`, loads the 3 tool schemas from `tools/registry.py`, and starts a conversation with the system prompt plus your question.
+
+3. **`llm/client.py`**  
+   The loop asks the model. `client.py` reads Groq/Ollama settings from `config.py` and sends the question plus the tool list. The model replies: please run `get_weather` with `city=Paris`.
+
+4. **`tools/registry.py`**  
+   The loop asks the registry to run that tool. The registry checks `Paris` with Pydantic, then calls the weather handler.
+
+5. **`tools/weather.py`**  
+   This file calls Open-Meteo, gets the live weather, and returns a short sentence.
+
+6. **Back to `agent/loop.py`**  
+   The loop puts that weather sentence into the conversation and calls `llm/client.py` again.
+
+7. **`llm/client.py` again**  
+   The model now has the real weather. It writes the final answer in normal language. `tool_calls` is empty, so the loop stops.
+
+8. **Back to `ui.py`**  
+   The UI shows the model's sentence, and under it: which tool ran, the arguments, and the tool result.
+
+If the city is fake, validation fails, or Open-Meteo times out, `agent/loop.py` catches the error and asks `agent/errors.py` for a clear message. That message goes back to `llm/client.py`. The model then explains the problem.
+
+Math goes `registry.py` → `calculator.py`. Calendar goes `registry.py` → `calendar.py` → `data/calendar.json`. A greeting like `Hello!` never enters the tools folder. `client.py` returns text on the first model call, and `ui.py` shows "No tool was called."
 
 ## Project files
 
