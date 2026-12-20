@@ -1,4 +1,9 @@
-"""Settings for Step 1: talk to a model and plan search queries."""
+"""Settings for the research agent.
+
+Step 1 reads the model settings.
+Step 2 also reads the Tavily search settings.
+Step 3 also reads the page fetch settings.
+"""
 
 from __future__ import annotations
 
@@ -21,6 +26,13 @@ class Settings:
     groq_timeout_seconds: int
     min_queries: int
     max_queries: int
+    tavily_api_key: str
+    tavily_base_url: str
+    tavily_max_results: int
+    tavily_timeout_seconds: int
+    page_timeout_seconds: int
+    min_page_chars: int
+    max_page_chars: int
 
 
 def get_settings() -> Settings:
@@ -35,4 +47,11 @@ def get_settings() -> Settings:
         groq_timeout_seconds=int(os.getenv("GROQ_TIMEOUT_SECONDS", "30")),
         min_queries=int(os.getenv("MIN_QUERIES", "3")),
         max_queries=int(os.getenv("MAX_QUERIES", "5")),
+        tavily_api_key=(os.getenv("TAVILY_API_KEY") or "").strip(),
+        tavily_base_url=os.getenv("TAVILY_BASE_URL", "https://api.tavily.com"),
+        tavily_max_results=int(os.getenv("TAVILY_MAX_RESULTS", "3")),
+        tavily_timeout_seconds=int(os.getenv("TAVILY_TIMEOUT_SECONDS", "30")),
+        page_timeout_seconds=int(os.getenv("PAGE_TIMEOUT_SECONDS", "15")),
+        min_page_chars=int(os.getenv("MIN_PAGE_CHARS", "400")),
+        max_page_chars=int(os.getenv("MAX_PAGE_CHARS", "8000")),
     )
