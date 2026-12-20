@@ -82,6 +82,169 @@ flowchart LR
     LOOP -->|10. show answer, tool used, request id| UI
 ```
 
+## Simple questions
+
+### 1. How does the model know whether it needs a tool call?
+
+We send the model three things: the rules, the 3 tool names, and the user question.
+
+The rules say: use a tool for math, weather, or calendar. Otherwise answer with text.
+
+The model then chooses:
+- text, if it can answer now
+- a tool request, if it needs our code to do the work
+
+Our code only reads that choice. If `tool_calls` is empty, the model answered with text. If the list has items, the model asked for a tool.
+
+### 2. How do you prevent infinite loops?
+
+The loop can run at most 5 times for one question. `MAX_STEPS=5` is the stop sign.
+
+The loop also stops when:
+- the model answers with text
+- the model call fails
+- a tool takes too long
+
+Without the step limit, a confused model could keep asking for tools forever.
+
+### 3. Why do we send the tool result back to the model instead of showing it directly?
+
+The tool gives a raw fact, such as `84` or a list of calendar events.
+
+The user asked a full question, such as `What is 12 * 7?` or `What time does it start?`
+
+We send the fact back so the model can write a normal sentence. The model can also ask for another tool if the first result is not enough.
+
+### 4. Why do we need tool calling if we can send the whole question to the LLM?
+
+The model is good at understanding the question and writing the answer. Our code is good at getting the real facts.
+
+If we sent everything only to the model:
+- `12 * 7` could come back wrong
+- Paris weather could be made up
+- standup time could be made up, because the model never sees `calendar.json`
+
+Tool calling lets the model choose the action. Our code returns the true result.
+
+### 5. What happens if the model sends bad tool arguments?
+
+Before any tool runs, Pydantic checks the inputs.
+
+Examples of bad inputs:
+- calculator with no expression
+- weather with an empty city
+- calendar with a date like `tomorrow`
+
+If the check fails, the tool does not run. We write a clear error and send that error back to the model. The model then explains the problem.
+
+### 6. How does the chat remember a follow-up like "what time does it start?"
+
+The chat screen keeps the earlier messages. On the next question, it sends those earlier turns into the loop.
+
+The loop keeps the last 12 user and assistant messages. So after we answer the calendar for `2026-12-22`, the follow-up `What time does it start?` can use that earlier answer.
+
+### 7. What happens if a tool fails, such as a fake city or a timeout?
+
+The chat does not crash.
+
+We turn the failure into a short message, such as "no location found" or "the lookup took too long." That message goes back to the model. The model then tells the user what went wrong. It should not invent weather or calendar data.
+
+### 8. How do Groq and Ollama fit into the same loop?
+
+The loop always talks to `llm/client.py`. That file reads `.env` and calls Groq or Ollama.
+
+The tools stay the same. Calculator, weather, and calendar do not care which model is used. Only the client file knows how to talk to each provider.
+
+## Architect questions
+
+### 1. Where is the trust boundary between the model and our code?
+
+The model may ask for a tool and send arguments. Our code must check those arguments, run the tool, and decide what the user sees.
+
+We trust the model to choose. We do not trust the model to do the math, weather lookup, or calendar read.
+
+### 2. Why is a tool schema not enough protection?
+
+The schema is only a hint for the model. The model can still send a missing city, a bad date, or an empty expression.
+
+Pydantic is the real check. If the inputs are bad, the tool does not run.
+
+### 3. What is the contract of one agent turn?
+
+The turn gets the latest question and the recent chat history.
+
+The turn returns:
+- the answer
+- which tools ran
+- how many steps were used
+- why it stopped
+- a request id
+
+### 4. Why send the tool result back to the model instead of showing the raw result?
+
+The tool returns facts. The model uses those facts to answer the user's real question.
+
+The raw result may be a number, a weather line, or a list of events. The model turns that into a clear sentence. It can also call another tool if needed.
+
+### 5. How does the loop stay finite and safe?
+
+The loop stops when the model answers with text. It also stops after 5 steps. A slow tool is cut off after 10 seconds.
+
+These limits keep one question from running forever.
+
+### 6. What conversation state does the agent actually keep?
+
+The chat screen keeps the full on-screen history.
+
+The loop sends the last 12 user and assistant messages to the model. The tool boxes on the screen stay in the chat. They are not sent back as history.
+
+### 7. What is the failure policy for a tool error versus a model error?
+
+If a tool fails, we send a clear error back to the model. The model explains the problem to the user.
+
+If the model call itself fails, the turn stops. The chat shows a short message. The detailed error goes to the log.
+
+### 8. What must never appear in the chat or in git?
+
+The Groq key, `.env`, and raw provider error text must stay out of the chat and out of git.
+
+The log may keep a short error detail. It still must not store secrets.
+
+### 9. Where can a tool return the wrong truth even when it succeeds?
+
+Weather keeps the first city match, so `Paris` could match the wrong place.
+
+Calendar lists one date. It cannot search for `team standup` by name. `Today` uses the computer clock.
+
+There is one shared `calendar.json`. It is not tied to a logged-in user.
+
+### 10. What does the request log need to rebuild one failed chat?
+
+The log needs:
+- request id
+- provider and model
+- how much history was sent
+- the user message
+- each model reply
+- each tool run
+- why the turn stopped
+
+The request id on the chat screen is how you find that run in `logs/agent.jsonl`.
+
+### 11. What changes if two users open this chat at once?
+
+Each browser chat keeps its own on-screen history.
+
+The calendar file, the logs, and the Groq key are still shared. There is no login. There is no separate calendar for each person.
+
+### 12. If this had to run in production next month, what is the architecture sequence?
+
+Keep the same idea: the model chooses, and our code does the real work.
+
+Then add tests, login, a calendar for each user, stronger timeouts, a set of test questions, rate limits, and a real API.
+
+The model should stay the chooser. Our code should stay the source of math, weather, and calendar facts.
+
 A chat helper that can use three tools:
 
 - a calculator
