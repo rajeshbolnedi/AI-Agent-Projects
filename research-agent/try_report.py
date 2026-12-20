@@ -1,32 +1,27 @@
-"""Step 5 check: extract facts, then write a cited report.
+"""Full pipeline check: search, read, extract, write, check, and save.
 
-This does not check disagreements yet. It prints the report and sources.
+This prints the cited report, the check notes, and the saved Markdown path.
 """
 
 from __future__ import annotations
 
 import sys
 
-from research_agent.facts import extract_facts
-from research_agent.pages import collect_pages
-from research_agent.planner import plan_search_queries
-from research_agent.report import write_report
-from research_agent.search import collect_search_results
+from research_agent.pipeline import run_research
 
 
 def show(question: str) -> None:
     print("=" * 60)
     print("QUESTION:", question)
-    queries = plan_search_queries(question)
-    hits = collect_search_results(queries)
-    pages = collect_pages(hits)["pages"]
-    facts = extract_facts(question, pages)
-    result = write_report(question, facts)
-
-    print(f"FACTS: {len(facts)}")
+    result = run_research(question)
+    print(f"QUERIES: {len(result['queries'])}")
+    print(f"KEPT PAGES: {len(result['pages'])}")
+    print(f"FACTS: {len(result['facts'])}")
     print(f"SOURCES: {len(result['sources'])}")
     print()
     print(result["markdown"])
+    if result.get("saved_path"):
+        print("SAVED:", result["saved_path"])
 
 
 def main() -> None:

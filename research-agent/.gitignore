@@ -4,3 +4,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+cache/*
+!cache/.gitkeep
+reports/*
+!reports/.gitkeep

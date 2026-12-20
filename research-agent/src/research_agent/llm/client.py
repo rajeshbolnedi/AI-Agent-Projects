@@ -1,9 +1,13 @@
-"""Step 1: send a prompt to the model and read back plain text.
+"""Send a prompt to the model and read back plain text.
 
 This file only talks to the model. It does not search the web.
+If Groq returns HTTP 429, wait and try once more.
 """
 
 from __future__ import annotations
+
+import re
+import time
 
 import httpx
 
@@ -59,6 +63,9 @@ def _ask_groq(
     try:
         with httpx.Client(timeout=settings.groq_timeout_seconds) as client:
             response = client.post(url, json=payload, headers=headers)
+            if response.status_code == 429:
+                time.sleep(_retry_seconds(response.text))
+                response = client.post(url, json=payload, headers=headers)
             if response.is_error:
                 raise ModelCallError(
                     f"Groq returned HTTP {response.status_code}: {response.text[:500]}"
@@ -73,3 +80,10 @@ def _ask_groq(
     if not text:
         raise ModelCallError("Groq returned an empty reply.")
     return text
+
+
+def _retry_seconds(error_text: str) -> float:
+    match = re.search(r"try again in ([0-9.]+)s", error_text or "")
+    if match:
+        return min(float(match.group(1)) + 1.0, 20.0)
+    return 12.0

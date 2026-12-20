@@ -4,6 +4,7 @@ Step 1 reads the model settings.
 Step 2 also reads the Tavily search settings.
 Step 3 also reads the page fetch settings.
 Step 4 also reads the fact extraction settings.
+Later steps also read cache and report-saving settings.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ class Settings:
     max_fact_pages: int
     max_facts_per_page: int
     fact_page_chars: int
+    search_cache_enabled: bool
+    save_reports: bool
 
 
 def get_settings() -> Settings:
@@ -61,4 +64,13 @@ def get_settings() -> Settings:
         max_fact_pages=int(os.getenv("MAX_FACT_PAGES", "5")),
         max_facts_per_page=int(os.getenv("MAX_FACTS_PER_PAGE", "3")),
         fact_page_chars=int(os.getenv("FACT_PAGE_CHARS", "2500")),
+        search_cache_enabled=_env_flag("SEARCH_CACHE_ENABLED", True),
+        save_reports=_env_flag("SAVE_REPORTS", True),
     )
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}

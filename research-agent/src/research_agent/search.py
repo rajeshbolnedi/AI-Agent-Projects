@@ -1,15 +1,20 @@
 """Step 2: call Tavily and collect the top results for each search query.
 
 This file only searches. It does not fetch full pages or write a report.
+Repeated queries can be read from cache/search to cut cost.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 import httpx
 
-from research_agent.config import Settings, get_settings
+from research_agent.config import PROJECT_ROOT, Settings, get_settings
+
+CACHE_DIR = PROJECT_ROOT / "cache" / "search"
 
 
 class SearchCallError(Exception):
@@ -41,6 +46,11 @@ def search_web(query: str, settings: Settings | None = None) -> list[dict[str, A
     cleaned_query = query.strip()
     if not cleaned_query:
         raise ValueError("query is empty")
+
+    cached = _read_cache(cleaned_query, settings)
+    if cached is not None:
+        return cached
+
     if not settings.tavily_api_key:
         raise ValueError("TAVILY_API_KEY is missing. Add it to .env.")
 
@@ -67,7 +77,9 @@ def search_web(query: str, settings: Settings | None = None) -> list[dict[str, A
     except httpx.HTTPError as exc:
         raise SearchCallError(f"Tavily request failed: {exc}") from exc
 
-    return parse_search_hits(cleaned_query, data)
+    hits = parse_search_hits(cleaned_query, data)
+    _write_cache(cleaned_query, settings, hits)
+    return hits
 
 
 def parse_search_hits(query: str, data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -89,3 +101,32 @@ def parse_search_hits(query: str, data: dict[str, Any]) -> list[dict[str, Any]]:
             }
         )
     return hits
+
+
+def _cache_path(query: str, settings: Settings):
+    key = f"{query.lower()}|{settings.tavily_max_results}"
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return CACHE_DIR / f"{digest}.json"
+
+
+def _read_cache(query: str, settings: Settings) -> list[dict[str, Any]] | None:
+    if not settings.search_cache_enabled:
+        return None
+    path = _cache_path(query, settings)
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if isinstance(data, list):
+        return data
+    return None
+
+
+def _write_cache(query: str, settings: Settings, hits: list[dict[str, Any]]) -> None:
+    if not settings.search_cache_enabled:
+        return
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path = _cache_path(query, settings)
+    path.write_text(json.dumps(hits, indent=2), encoding="utf-8")

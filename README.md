@@ -8,4 +8,4 @@ Learning rebuild in [`tool-calling-assistant/`](tool-calling-assistant/). All 7 
 
 ## Project 02 — Research Agent with Web Search
 
-Learning rebuild in [`research-agent/`](research-agent/). Steps 1 to 5 are done: search queries, Tavily search, cleaned pages, facts with source URLs, and a cited report. Step 6, the disagreement check, and Step 7, the Streamlit UI, are not built yet.
+Learning rebuild in [`research-agent/`](research-agent/). All 7 steps are done: search queries, Tavily search, cleaned pages, facts with source URLs, a cited report, a disagreement check, and a Streamlit UI. The agent also ranks sources by trust, caches search results, and saves each report as Markdown.

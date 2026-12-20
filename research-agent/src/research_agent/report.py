@@ -1,7 +1,7 @@
 """Step 5: write a short report from the extracted facts, with numbered citations.
 
 The model may only use the fact list. Our code builds the numbered source list
-from the fact URLs. This file does not check disagreements yet.
+from the fact URLs. Step 6 checks disagreements after this file writes the draft.
 """
 
 from __future__ import annotations
