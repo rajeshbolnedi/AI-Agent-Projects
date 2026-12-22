@@ -273,6 +273,45 @@ question
   -> try_chart.py prints the chart path and the summary
 ```
 
+## Step 6 — Block unsafe operations
+
+The model writes code. Our code decides what is allowed to run.
+
+Step 6 blocks:
+
+- imports
+- `open()` and other file writes, such as `to_csv`
+- file deletes
+- network reads, such as `pd.read_csv('https://...')`
+- SQL that is not a read-only `SELECT` or `WITH`
+
+The sample CSV and SQLite files stay read-only. A normal analysis query still runs.
+
+## Run Step 6
+
+```powershell
+cd "C:\AI Agents\data-analyst-agent"
+.\.venv\Scripts\Activate.ps1
+$env:PYTHONPATH = "src"
+python scripts/try_safety.py
+```
+
+You should see:
+
+- blocked cases for `import`, `open`, `to_csv`, `read_csv`, `DELETE`, `DROP`, and `UPDATE`
+- a safe revenue-by-region query that still returns 4 rows
+- `Safety check: passed`
+
+## Step 6 flow
+
+```text
+Python or SQL snippet
+  -> safety.py inspects the code
+  -> if it is unsafe, stop with a clear error
+  -> if it is safe, the worker runs it
+  -> the dataset is only read
+```
+
 ## What each file does
 
 | File | Job |
@@ -287,7 +326,8 @@ question
 | `src/data_analyst_agent/agent/code_writer.py` | Asks Groq to write Python or SQL from the schema. On a retry, it also sends the failed code and the error. |
 | `src/data_analyst_agent/agent/loop.py` | Runs the code, and retries up to 3 times when the sandbox returns an error. |
 | `src/data_analyst_agent/agent/analyze.py` | After a successful run, adds the chart and the 3-line summary. |
-| `src/data_analyst_agent/sandbox/runner.py` | Starts the worker and stops it if the time limit is hit. |
+| `src/data_analyst_agent/sandbox/safety.py` | Blocks imports, file writes, deletes, network reads, and non-SELECT SQL. |
+| `src/data_analyst_agent/sandbox/runner.py` | Checks safety, starts the worker, and stops it if the time limit is hit. |
 | `src/data_analyst_agent/sandbox/worker.py` | Loads the file and runs the Python or SQL code. |
 | `src/data_analyst_agent/charts/plot.py` | Builds a Plotly chart from the result table and saves HTML. |
 | `src/data_analyst_agent/writing/summary.py` | Asks Groq for exactly 3 summary lines from the result rows. |
@@ -296,6 +336,7 @@ question
 | `scripts/try_run.py` | Step 3 check. Groq writes code, the sandbox runs it, and the known totals are checked. |
 | `scripts/try_retry.py` | Step 4 check. Starts from broken SQL, sends the error back, and checks the repaired totals. |
 | `scripts/try_chart.py` | Step 5 check. Runs the question, writes a chart, and checks the 3-line summary. |
+| `scripts/try_safety.py` | Step 6 check. Confirms unsafe code is blocked and a read-only query still runs. |
 | `output/` | Saved chart HTML files. Git ignores this folder. |
 | `.env` | Local Groq key. Git ignores this file. |
 
@@ -387,6 +428,20 @@ If every repair still fails, the loop stops after 3 retries and raises a retry-l
 5. **Back to `try_chart.py`**  
    The script prints the chart path and the 3 lines. Then it checks that the chart file exists and the summary has 3 lines.
 
+### Step 6 example: `df.to_csv('hacked.csv')`
+
+1. **`scripts/try_safety.py`**  
+   The script sends an unsafe snippet to `check_code()` and then to the runner.
+
+2. **`sandbox/safety.py`**  
+   The checker reads the Python syntax tree. It sees `to_csv` and blocks the call.
+
+3. **`sandbox/runner.py`**  
+   The runner raises the same safety error. The worker never writes a file.
+
+4. **Safe query**  
+   `SELECT region, SUM(revenue) ...` still runs, because it only reads the data.
+
 ## What you should notice
 
 - Step 1 prints a profile for a person. Step 2 rewrites that profile as schema text for the model.
@@ -400,7 +455,9 @@ If every repair still fails, the loop stops after 3 retries and raises a retry-l
 - The loop is finite. One first try plus at most 3 retries.
 - In Step 5, the chart comes from the result table. The summary also comes from that table, not from the full dataset.
 - West has the highest revenue, 14330. A correct summary should be able to say that from the result rows.
+- In Step 6, a prompt rule is not enough. `safety.py` is the real check before any code runs.
+- Safe analysis still works. The known revenue-by-region query still returns the four totals.
 
 ## Next step
 
-Step 6 will block unsafe operations: no network, no file deletes, and read-only data.
+Step 7 will show the code that ran so users can verify the answer.

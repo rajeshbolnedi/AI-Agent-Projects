@@ -1,7 +1,8 @@
-"""Worker process for Step 3.
+"""Worker process for Steps 3 and 6.
 
 The parent process starts this file, sends JSON on stdin, and reads JSON on stdout.
 This keeps a slow or broken snippet from freezing the main program.
+Step 6 checks the code before it runs.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import duckdb
 import pandas as pd
 
 from data_analyst_agent.data.load import list_tables, load_source, source_kind
+from data_analyst_agent.sandbox.safety import check_code
 
 MAX_RESULT_ROWS = 50
 SAFE_BUILTINS = {
@@ -53,6 +55,7 @@ def run_payload(payload: dict[str, Any]) -> dict[str, Any]:
     path = Path(payload["path"])
     language = str(payload["language"]).strip().lower()
     code = str(payload["code"])
+    check_code(language, code)
     if language == "sql":
         frame = run_sql(path, code)
     elif language == "python":

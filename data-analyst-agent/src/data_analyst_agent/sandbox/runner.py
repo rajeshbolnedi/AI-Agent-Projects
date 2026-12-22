@@ -1,7 +1,8 @@
-"""Step 3: run model-written Python or SQL with a time limit.
+"""Step 3 and Step 6: run model-written Python or SQL with a time limit.
 
 The runner starts a separate process. If the code takes too long, the process is stopped.
 The full dataset stays on disk. The worker loads it only when the code runs.
+Unsafe code is blocked before it runs.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from data_analyst_agent.config import Settings, get_settings
+from data_analyst_agent.sandbox.safety import UnsafeCodeError, check_code
 
 
 class CodeRunError(Exception):
@@ -27,6 +29,10 @@ def run_analysis_code(
 ) -> dict[str, Any]:
     """Run one Python or SQL snippet and return a small result table."""
     settings = settings or get_settings()
+    try:
+        check_code(language, code)
+    except UnsafeCodeError as exc:
+        raise CodeRunError(str(exc)) from exc
     payload = {
         "path": str(Path(path).resolve()),
         "language": language,
