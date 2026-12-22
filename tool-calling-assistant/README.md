@@ -44,7 +44,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    UI[ui.py] -->|1. question and earlier turns| LOOP[agent/loop.py]
+    UI[ui/app.py] -->|1. question and earlier turns| LOOP[agent/loop.py]
     LOOP -->|2. load settings| CFG[config.py]
     CFG --> ENV[.env]
     ENV --> CFG
@@ -77,7 +77,7 @@ flowchart LR
     LLM --> MODEL
     MODEL -->|8. final answer| LLM
     LLM --> LOOP
-    LOOP -->|9. write request log| LOGS[logging_setup.py]
+    LOOP -->|9. write request log| LOGS[agent/logging_setup.py]
     LOGS --> FILE[logs/agent.jsonl]
     LOOP -->|10. show answer, tool used, request id| UI
 ```
@@ -142,7 +142,7 @@ If Pydantic raises `ValidationError`, the tool does not run. `format_tool_error(
 
 ### 6. How does the chat remember a follow-up like "what time does it start?"
 
-`ui.py` keeps the chat in `st.session_state.messages`. On the next question, it calls `run_agent(prompt, history=history)`.
+`ui/app.py` keeps the chat in `st.session_state.messages`. On the next question, it calls `run_agent(prompt, history=history)`.
 
 `history_messages()` keeps the last `MAX_HISTORY_MESSAGES`, which is 12 user and assistant messages. So after the calendar answer for `2026-12-22`, the follow-up `What time does it start?` can use that earlier turn.
 
@@ -197,7 +197,7 @@ These limits keep one question from running forever.
 
 ### 6. What conversation state does the agent actually keep?
 
-`ui.py` keeps the full chat in `st.session_state.messages`.
+`ui/app.py` keeps the full chat in `st.session_state.messages`.
 
 `history_messages()` sends the last 12 user and assistant messages to the model. The tool details shown under the answer stay in the UI. They are not sent back as `history`.
 
@@ -270,7 +270,7 @@ Put your free Groq key in `.env` as `GROQ_API_KEY`. Then start the chat:
 
 ```powershell
 $env:PYTHONPATH = "src"
-streamlit run src/tool_calling_assistant/ui.py
+streamlit run src/tool_calling_assistant/ui/app.py
 ```
 
 Open the local URL Streamlit prints, usually [http://127.0.0.1:8501](http://127.0.0.1:8501).
@@ -325,7 +325,7 @@ There was no model yet. We ran the tools by hand.
 
 ```powershell
 $env:PYTHONPATH = "src"
-python try_tools.py
+python scripts/try_tools.py
 ```
 
 `12 * 7` becomes `84`.
@@ -342,7 +342,7 @@ We sent the user message and the tool list to the model. The model can reply in 
 If the tool request list is empty, the model answered with text. If the list has items, the model asked for a tool.
 
 ```powershell
-python try_model.py
+python scripts/try_model.py
 ```
 
 Files: `src/tool_calling_assistant/llm/client.py`, `src/tool_calling_assistant/config.py`
@@ -352,7 +352,7 @@ Files: `src/tool_calling_assistant/llm/client.py`, `src/tool_calling_assistant/c
 The model can send bad inputs, such as a missing city or a date like `tomorrow`. Before any tool runs, Pydantic checks the inputs.
 
 ```powershell
-python try_validate.py
+python scripts/try_validate.py
 ```
 
 Files: the Pydantic models in each tool file, and `validate_tool_arguments()` in `tools/registry.py`
@@ -368,17 +368,17 @@ One question, one round trip:
 5. Let the model write the final answer.
 
 ```powershell
-python try_round_trip.py
+python scripts/try_round_trip.py
 ```
 
-File: `try_round_trip.py`
+File: `scripts/try_round_trip.py`
 
 ### Step 5 — Repeat until done, but stop at 5
 
 Some questions need more than one tool, so Step 4 sits inside a loop. The loop stops when the model answers with text, or when 5 steps have been used. The limit keeps the helper from asking for tools forever.
 
 ```powershell
-python try_loop.py
+python scripts/try_loop.py
 ```
 
 File: `src/tool_calling_assistant/agent/loop.py`
@@ -388,7 +388,7 @@ File: `src/tool_calling_assistant/agent/loop.py`
 Tools can fail because the inputs are bad, the lookup takes too long, or the city does not exist. We turn the failure into a short message and send that message back to the model. The model then explains the problem. It should not invent weather or calendar data.
 
 ```powershell
-python try_errors.py
+python scripts/try_errors.py
 ```
 
 Files: `src/tool_calling_assistant/agent/errors.py` and the error handling in `agent/loop.py`
@@ -397,19 +397,19 @@ Files: `src/tool_calling_assistant/agent/errors.py` and the error handling in `a
 
 The chat page is the same loop with a screen on top. You type a question, see the answer, and see which tool was used.
 
-File: `src/tool_calling_assistant/ui.py`
+File: `src/tool_calling_assistant/ui/app.py`
 
 ### After step 7 — Remember chat, write logs, show safe errors
 
 The chat now sends earlier turns into the loop, so a follow-up like `What time does it start?` can use the last answer. Each request writes to `logs/agent.jsonl`. If Groq or Ollama fails, the chat shows a short message. The detailed error stays in the log.
 
-Files: `src/tool_calling_assistant/ui.py`, `src/tool_calling_assistant/agent/loop.py`, `src/tool_calling_assistant/logging_setup.py`, `src/tool_calling_assistant/agent/errors.py`
+Files: `src/tool_calling_assistant/ui/app.py`, `src/tool_calling_assistant/agent/loop.py`, `src/tool_calling_assistant/agent/logging_setup.py`, `src/tool_calling_assistant/agent/errors.py`
 
 ## What each file does
 
 | File | Job |
 |---|---|
-| `ui.py` | Chat screen. Sends the question and earlier turns, then shows the answer, tool used, and request id. |
+| `ui/app.py` | Chat screen. Sends the question and earlier turns, then shows the answer, tool used, and request id. |
 | `agent/loop.py` | Keeps recent chat history, asks the model, runs tools, writes logs, and repeats until a final answer. |
 | `llm/client.py` | Sends messages and tool schemas to Groq or Ollama, then reads text or a tool request. |
 | `config.py` | Reads `.env`: provider, model, API key, max steps, timeouts. |
@@ -418,7 +418,7 @@ Files: `src/tool_calling_assistant/ui.py`, `src/tool_calling_assistant/agent/loo
 | `tools/weather.py` | Calls Open-Meteo for a city. |
 | `tools/calendar.py` | Reads `data/calendar.json`. |
 | `agent/errors.py` | Turns a tool failure into a clear message for the model, and a model failure into a short chat message. |
-| `logging_setup.py` | Writes one JSON line per request event to `logs/agent.jsonl`. |
+| `agent/logging_setup.py` | Writes one JSON line per request event to `logs/agent.jsonl`. |
 | `.env` | Local secrets and settings. Git ignores this file. |
 | `data/calendar.json` | The calendar events. |
 | `logs/agent.jsonl` | Request, tool, and error logs. Git ignores this file. |
@@ -427,7 +427,7 @@ Files: `src/tool_calling_assistant/ui.py`, `src/tool_calling_assistant/agent/loo
 
 Example: `What's the weather in Paris?`
 
-1. **`ui.py`**  
+1. **`ui/app.py`**  
    You type the question. The UI calls `run_agent("What's the weather in Paris?", history=...)` and also sends the earlier turns.
 
 2. **`agent/loop.py`**  
@@ -448,32 +448,32 @@ Example: `What's the weather in Paris?`
 7. **`llm/client.py` again**  
    The model now has the real weather. It writes the final answer in normal language. `tool_calls` is empty, so the loop stops.
 
-8. **Back to `ui.py`**  
+8. **Back to `ui/app.py`**  
    The loop writes the end of the request to `logs/agent.jsonl`. The UI shows the model's sentence, and under it: which tool ran, the arguments, the tool result, and the request id.
 
 If the city is fake, validation fails, or Open-Meteo times out, `agent/loop.py` catches the error and asks `agent/errors.py` for a clear message. That message goes back to `llm/client.py`. The model then explains the problem.
 
 If the model call itself fails, the chat shows a short message such as `The model request failed. Please try again.` The detailed error stays in the log.
 
-Math goes `registry.py` → `calculator.py`. Calendar goes `registry.py` → `calendar.py` → `data/calendar.json`. A greeting like `Hello!` never enters the tools folder. `client.py` returns text on the first model call, and `ui.py` shows "No tool was called."
+Math goes `registry.py` → `calculator.py`. Calendar goes `registry.py` → `calendar.py` → `data/calendar.json`. A greeting like `Hello!` never enters the tools folder. `client.py` returns text on the first model call, and `ui/app.py` shows "No tool was called."
 
 ## Project files
 
 ```text
 src/tool_calling_assistant/
-  config.py          settings from .env
-  tools/             calculator, weather, calendar
-  llm/client.py      talk to Groq or Ollama
-  agent/loop.py      the 5-step loop
-  agent/errors.py    clear failure messages
-  logging_setup.py   write logs/agent.jsonl
-  ui.py              Streamlit chat
-data/calendar.json   local calendar events
-logs/agent.jsonl     request and tool logs
-try_tools.py         Step 1
-try_model.py         Step 2
-try_validate.py      Step 3
-try_round_trip.py    Step 4
-try_loop.py          Step 5
-try_errors.py        Step 6
+  config.py                 settings from .env
+  tools/                    calculator, weather, calendar
+  llm/client.py             talk to Groq or Ollama
+  agent/loop.py             the 5-step loop
+  agent/errors.py           clear failure messages
+  agent/logging_setup.py    write logs/agent.jsonl
+  ui/app.py                 Streamlit chat
+data/calendar.json          local calendar events
+logs/agent.jsonl            request and tool logs
+scripts/try_tools.py        Step 1
+scripts/try_model.py        Step 2
+scripts/try_validate.py     Step 3
+scripts/try_round_trip.py   Step 4
+scripts/try_loop.py         Step 5
+scripts/try_errors.py       Step 6
 ```

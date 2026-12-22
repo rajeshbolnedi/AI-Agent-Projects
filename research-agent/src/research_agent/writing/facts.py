@@ -12,7 +12,7 @@ from typing import Any
 
 from research_agent.config import Settings, get_settings
 from research_agent.llm.client import ModelCallError, ask_text
-from research_agent.pages import normalize_url
+from research_agent.retrieval.pages import normalize_url
 
 FACT_SYSTEM_PROMPT = """You extract facts from one web page.
 

@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from research_agent.check import append_check_markdown, check_report
 from research_agent.config import Settings, get_settings
-from research_agent.facts import extract_facts
-from research_agent.pages import collect_pages
-from research_agent.planner import plan_search_queries
-from research_agent.report import write_report
-from research_agent.save import save_report_markdown
-from research_agent.search import collect_search_results
-from research_agent.trust import rank_pages
+from research_agent.planning.planner import plan_search_queries
+from research_agent.retrieval.pages import collect_pages
+from research_agent.retrieval.search import collect_search_results
+from research_agent.retrieval.trust import rank_pages
+from research_agent.storage.save import save_report_markdown
+from research_agent.writing.check import append_check_markdown, check_report
+from research_agent.writing.facts import extract_facts
+from research_agent.writing.report import write_report
 
 
 def run_research(question: str, settings: Settings | None = None) -> dict[str, Any]:

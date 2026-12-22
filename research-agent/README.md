@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-    A[1. User asks a question in ui.py or try_report.py] --> B[2. run_research starts the pipeline]
+    A[1. User asks a question in ui/app.py or scripts/try_report.py] --> B[2. run_research starts the pipeline]
     B --> C[3. plan_search_queries writes 3-5 search queries]
     C --> D[4. collect_search_results reads cache or calls Tavily]
     D --> E[5. collect_pages fetches HTML and keeps clean text]
@@ -37,54 +37,54 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    UI[ui.py or try_report.py] -->|1. question| PIPE[pipeline.py]
+    UI[ui/app.py or scripts/try_report.py] -->|1. question| PIPE[pipeline.py]
     PIPE -->|2. load settings| CFG[config.py]
     CFG --> ENV[.env]
     ENV --> CFG
     CFG --> PIPE
 
-    PIPE -->|3. question| PLAN[planner.py]
+    PIPE -->|3. question| PLAN[planning/planner.py]
     PLAN -->|4. QUERY_SYSTEM_PROMPT| LLM[llm/client.py]
     LLM --> GROQ[Groq]
     GROQ -->|5. JSON queries| LLM
     LLM --> PLAN
     PLAN -->|6. 3-5 queries| PIPE
 
-    PIPE -->|7. queries| SEARCH[search.py]
+    PIPE -->|7. queries| SEARCH[retrieval/search.py]
     SEARCH -->|8. cache hit?| CACHE[cache/search]
     CACHE -->|9. saved hits| SEARCH
     SEARCH -->|10. cache miss| TAV[Tavily]
     TAV -->|11. title, url, snippet| SEARCH
     SEARCH -->|12. hits| PIPE
 
-    PIPE -->|13. hits| PAGES[pages.py]
+    PIPE -->|13. hits| PAGES[retrieval/pages.py]
     PAGES -->|14. GET each URL| WEB[Web pages]
     WEB -->|15. HTML| PAGES
-    PAGES -->|16. kept pages| TRUST[trust.py]
+    PAGES -->|16. kept pages| TRUST[retrieval/trust.py]
     TRUST -->|17. ranked pages| PIPE
 
-    PIPE -->|18. question and pages| FACTS[facts.py]
+    PIPE -->|18. question and pages| FACTS[writing/facts.py]
     FACTS -->|19. FACT_SYSTEM_PROMPT| LLM
     LLM --> GROQ
     GROQ -->|20. JSON facts| LLM
     LLM --> FACTS
     FACTS -->|21. facts with source_url| PIPE
 
-    PIPE -->|22. question and facts| REPORT[report.py]
+    PIPE -->|22. question and facts| REPORT[writing/report.py]
     REPORT -->|23. REPORT_SYSTEM_PROMPT| LLM
     LLM --> GROQ
     GROQ -->|24. cited report text| LLM
     LLM --> REPORT
     REPORT -->|25. report and sources| PIPE
 
-    PIPE -->|26. report, facts, sources| CHECK[check.py]
+    PIPE -->|26. report, facts, sources| CHECK[writing/check.py]
     CHECK -->|27. CHECK_SYSTEM_PROMPT| LLM
     LLM --> GROQ
     GROQ -->|28. disagreements and missing support| LLM
     LLM --> CHECK
     CHECK -->|29. check notes| PIPE
 
-    PIPE -->|30. markdown| SAVE[save.py]
+    PIPE -->|30. markdown| SAVE[storage/save.py]
     SAVE --> FILE[reports/*.md]
     FILE --> SAVE
     SAVE -->|31. saved path| PIPE
@@ -97,13 +97,13 @@ flowchart LR
 
 One search of the original question can miss useful pages.
 
-`plan_search_queries()` in `planner.py` asks the model for 3 to 5 queries. `MIN_QUERIES=3` and `MAX_QUERIES=5`. `check_query_count()` keeps the list only when the count is in that range.
+`plan_search_queries()` in `planning/planner.py` asks the model for 3 to 5 queries. `MIN_QUERIES=3` and `MAX_QUERIES=5`. `check_query_count()` keeps the list only when the count is in that range.
 
 ### 2. Why do we use Tavily?
 
 Groq can write search queries. Groq does not search the live web.
 
-`search_web()` in `search.py` sends each query to Tavily. Tavily returns `title`, `url`, `content`, and `score`. `parse_search_hits()` stores `content` as `snippet`. `TAVILY_MAX_RESULTS=3` keeps 3 hits per query.
+`search_web()` in `retrieval/search.py` sends each query to Tavily. Tavily returns `title`, `url`, `content`, and `score`. `parse_search_hits()` stores `content` as `snippet`. `TAVILY_MAX_RESULTS=3` keeps 3 hits per query.
 
 If `SEARCH_CACHE_ENABLED=1`, a repeated query is read from `cache/search` and Tavily is not called again.
 
@@ -111,7 +111,7 @@ If `SEARCH_CACHE_ENABLED=1`, a repeated query is read from `cache/search` and Ta
 
 A snippet is short. A report needs more page text.
 
-`collect_pages()` in `pages.py` downloads each URL with `fetch_html()`. `clean_html()` uses BeautifulSoup to remove tags such as `script`, `style`, `nav`, and `footer`. The clean text is stored in `text`.
+`collect_pages()` in `retrieval/pages.py` downloads each URL with `fetch_html()`. `clean_html()` uses BeautifulSoup to remove tags such as `script`, `style`, `nav`, and `footer`. The clean text is stored in `text`.
 
 ### 4. Which pages do we drop?
 
@@ -128,13 +128,13 @@ A snippet is short. A report needs more page text.
 
 `MAX_FACT_PAGES=5` reads only the first kept pages. If those first pages are forums, the facts come from weaker sources.
 
-`rank_pages()` in `trust.py` sorts pages by `trust_score()`. Docs and papers score high. Forums such as LinkedIn and Reddit score low. `extract_facts()` then reads the stronger pages first.
+`rank_pages()` in `retrieval/trust.py` sorts pages by `trust_score()`. Docs and papers score high. Forums such as LinkedIn and Reddit score low. `extract_facts()` then reads the stronger pages first.
 
 ### 6. Why extract facts before writing the report?
 
 Cleaned page text is still long. It can include menus and extra sentences.
 
-`extract_facts()` in `facts.py` reads the first `MAX_FACT_PAGES=5` ranked pages. The model writes short facts. `parse_fact_list()` keeps the fact text and writes the real page URL into `source_url`.
+`extract_facts()` in `writing/facts.py` reads the first `MAX_FACT_PAGES=5` ranked pages. The model writes short facts. `parse_fact_list()` keeps the fact text and writes the real page URL into `source_url`.
 
 The report is allowed to use only these facts.
 
@@ -146,7 +146,7 @@ The page we fetched is the source of truth. `parse_fact_list()` always stores th
 
 ### 8. How do numbered citations work?
 
-`number_sources()` in `report.py` gives each unique URL a number: `[1]`, `[2]`, `[3]`.
+`number_sources()` in `writing/report.py` gives each unique URL a number: `[1]`, `[2]`, `[3]`.
 
 Two facts from the same page share the same number. The model writes claims with those numbers. `format_report_markdown()` then adds:
 
@@ -160,7 +160,7 @@ Our code writes the Sources list. The citation numbers stay tied to real URLs.
 
 ### 9. What does the check step do?
 
-`check_report()` in `check.py` looks for two problems:
+`check_report()` in `writing/check.py` looks for two problems:
 - sources disagree
 - a claim has no support
 
@@ -170,7 +170,7 @@ Then the model reads the report and the facts. It returns `disagreements` and `m
 
 ### 10. What does the UI show?
 
-`ui.py` asks for a question and calls `run_research()`.
+`ui/app.py` asks for a question and calls `run_research()`.
 
 The left side shows the answer and the check. The right side shows the sources next to the answer: citation number, title, trust label, URL, and the facts from that source.
 
@@ -214,7 +214,7 @@ It returns:
 - `markdown`
 - `saved_path`
 
-`ui.py` and `try_report.py` both call this same function.
+`ui/app.py` and `scripts/try_report.py` both call this same function.
 
 ### 4. Why write the report from facts, instead of sending the full pages to the model?
 
@@ -252,7 +252,7 @@ If Groq returns HTTP 429, `ask_text()` waits and tries once more.
 
 If `GROQ_API_KEY` or `TAVILY_API_KEY` is missing, the run stops with a clear message.
 
-If the UI run fails, `ui.py` shows `The research run failed. Please try again.`
+If the UI run fails, `ui/app.py` shows `The research run failed. Please try again.`
 
 ### 8. What must never appear in git?
 
@@ -301,7 +301,7 @@ Put your Groq key in `.env` as `GROQ_API_KEY`. Put your Tavily key in `.env` as 
 Start the UI:
 
 ```powershell
-streamlit run src/research_agent/ui.py
+streamlit run src/research_agent/ui/app.py
 ```
 
 Open the local URL Streamlit prints, usually [http://127.0.0.1:8501](http://127.0.0.1:8501).
@@ -311,16 +311,16 @@ Type a question such as `What is retrieval-augmented generation?` and click **Re
 To run the same pipeline in the terminal:
 
 ```powershell
-python try_report.py
+python scripts/try_report.py
 ```
 
 To check one earlier step:
 
 ```powershell
-python try_queries.py
-python try_search.py
-python try_pages.py
-python try_facts.py
+python scripts/try_queries.py
+python scripts/try_search.py
+python scripts/try_pages.py
+python scripts/try_facts.py
 ```
 
 ## The big idea
@@ -360,10 +360,10 @@ We asked the model for search queries, then checked the list.
 `plan_search_queries()` sends `QUERY_SYSTEM_PROMPT` and the question to `ask_text()`. `parse_query_list()` reads `{"queries": [...]}`. `check_query_count()` keeps 3 to 5 queries.
 
 ```powershell
-python try_queries.py
+python scripts/try_queries.py
 ```
 
-Files: `src/research_agent/planner.py`, `src/research_agent/llm/client.py`, `src/research_agent/config.py`
+Files: `src/research_agent/planning/planner.py`, `src/research_agent/llm/client.py`, `src/research_agent/config.py`
 
 ### Step 2 — Call a search API and collect the top results
 
@@ -372,10 +372,10 @@ We sent each query to Tavily and kept the top hits.
 `collect_search_results()` calls `search_web()` once per query. Each hit has `query`, `title`, `url`, `snippet`, and `score`.
 
 ```powershell
-python try_search.py
+python scripts/try_search.py
 ```
 
-File: `src/research_agent/search.py`
+File: `src/research_agent/retrieval/search.py`
 
 ### Step 3 — Fetch and clean the page text, and drop junk
 
@@ -384,10 +384,10 @@ We downloaded each hit, cleaned the HTML, and dropped pages we could not use.
 `collect_pages()` uses `normalize_url()`, `fetch_html()`, and `clean_html()`. Dropped pages keep a reason, such as `duplicate_url` or `too_short`.
 
 ```powershell
-python try_pages.py
+python scripts/try_pages.py
 ```
 
-File: `src/research_agent/pages.py`
+File: `src/research_agent/retrieval/pages.py`
 
 ### Step 4 — Extract facts, each with its source URL
 
@@ -396,10 +396,10 @@ We asked the model to read one cleaned page at a time and write short facts.
 `extract_facts()` reads up to `MAX_FACT_PAGES` pages. `parse_fact_list()` keeps the fact text and writes the real page URL into `source_url`.
 
 ```powershell
-python try_facts.py
+python scripts/try_facts.py
 ```
 
-File: `src/research_agent/facts.py`
+File: `src/research_agent/writing/facts.py`
 
 ### Step 5 — Write the final report with numbered citations
 
@@ -407,7 +407,7 @@ We numbered the source URLs, asked the model to write from the facts only, and a
 
 `write_report()` calls `number_sources()`, then `ask_text()` with `REPORT_SYSTEM_PROMPT`. `format_report_markdown()` adds `## Sources`.
 
-File: `src/research_agent/report.py`
+File: `src/research_agent/writing/report.py`
 
 ### Step 6 — Check disagreements and missing support
 
@@ -415,85 +415,85 @@ We added a check after the draft report.
 
 `check_report()` runs `find_citation_problems()`, then asks the model with `CHECK_SYSTEM_PROMPT`. The markdown gets a `## Check` section.
 
-File: `src/research_agent/check.py`
+File: `src/research_agent/writing/check.py`
 
 ### Step 7 — Show the sources next to the answer in the UI
 
 The Streamlit page calls `run_research()` and shows the answer, the check, and the sources.
 
 ```powershell
-streamlit run src/research_agent/ui.py
+streamlit run src/research_agent/ui/app.py
 ```
 
-File: `src/research_agent/ui.py`
+File: `src/research_agent/ui/app.py`
 
 ### After step 7 — Rank sources, cache search, save Markdown
 
 `rank_pages()` puts docs and papers above forums. `search_web()` stores Tavily hits in `cache/search`. `save_report_markdown()` writes each finished report to `reports/`.
 
-Files: `src/research_agent/trust.py`, `src/research_agent/search.py`, `src/research_agent/save.py`, `src/research_agent/pipeline.py`
+Files: `src/research_agent/retrieval/trust.py`, `src/research_agent/retrieval/search.py`, `src/research_agent/storage/save.py`, `src/research_agent/pipeline.py`
 
 ## What each file does
 
 | File | Job |
 |---|---|
-| `ui.py` | Asks for a question, then shows the answer, the check, and the sources. |
+| `ui/app.py` | Asks for a question, then shows the answer, the check, and the sources. |
 | `pipeline.py` | Runs `run_research()`: plan, search, read, rank, extract, write, check, save. |
-| `planner.py` | Turns the question into 3-5 search queries. |
-| `search.py` | Calls Tavily, or reads `cache/search` for a repeated query. |
-| `pages.py` | Fetches pages, cleans HTML, drops duplicates and junk. |
-| `trust.py` | Ranks pages so docs and papers come before forums. |
-| `facts.py` | Extracts facts and writes the real page URL on each fact. |
-| `report.py` | Numbers the sources and writes the cited report. |
-| `check.py` | Says so when citations are missing or sources disagree. |
-| `save.py` | Writes the finished report to `reports/`. |
+| `planning/planner.py` | Turns the question into 3-5 search queries. |
+| `retrieval/search.py` | Calls Tavily, or reads `cache/search` for a repeated query. |
+| `retrieval/pages.py` | Fetches pages, cleans HTML, drops duplicates and junk. |
+| `retrieval/trust.py` | Ranks pages so docs and papers come before forums. |
+| `writing/facts.py` | Extracts facts and writes the real page URL on each fact. |
+| `writing/report.py` | Numbers the sources and writes the cited report. |
+| `writing/check.py` | Says so when citations are missing or sources disagree. |
+| `storage/save.py` | Writes the finished report to `reports/`. |
 | `llm/client.py` | Sends a prompt to Groq and returns model text. |
 | `config.py` | Reads `.env` settings. |
 | `.env` | Local secrets and settings. Git ignores this file. |
-| `try_queries.py` | Step 1 check. |
-| `try_search.py` | Step 2 check. |
-| `try_pages.py` | Step 3 check. |
-| `try_facts.py` | Step 4 check. |
-| `try_report.py` | Full pipeline check. |
+| `scripts/try_queries.py` | Step 1 check. |
+| `scripts/try_search.py` | Step 2 check. |
+| `scripts/try_pages.py` | Step 3 check. |
+| `scripts/try_facts.py` | Step 4 check. |
+| `scripts/try_report.py` | Full pipeline check. |
 
 ## One question, file by file
 
 Example: `What is retrieval-augmented generation?`
 
-1. **`ui.py` or `try_report.py`**  
+1. **`ui/app.py` or `scripts/try_report.py`**  
    You enter the question. Both call `run_research()`.
 
 2. **`pipeline.py`**  
    The pipeline loads settings from `config.py` and starts the steps in order.
 
-3. **`planner.py`**  
+3. **`planning/planner.py`**  
    `plan_search_queries()` asks Groq for 3 to 5 queries.
 
-4. **`search.py`**  
+4. **`retrieval/search.py`**  
    `collect_search_results()` reads `cache/search` when the query was seen before. Otherwise it calls Tavily and saves the hits.
 
-5. **`pages.py`**  
+5. **`retrieval/pages.py`**  
    `collect_pages()` downloads each unique URL, cleans the HTML, and drops junk pages.
 
-6. **`trust.py`**  
+6. **`retrieval/trust.py`**  
    `rank_pages()` sorts the kept pages. Docs and papers move ahead of forums.
 
-7. **`facts.py`**  
+7. **`writing/facts.py`**  
    `extract_facts()` sends the first 5 ranked pages to Groq, one page at a time. Each kept fact gets the real page URL.
 
-8. **`report.py`**  
+8. **`writing/report.py`**  
    `number_sources()` gives each URL a citation number. The model writes the report from the numbered facts.
 
-9. **`check.py`**  
+9. **`writing/check.py`**  
    `check_report()` looks for missing citations and asks the model whether sources disagree.
 
-10. **`save.py`**  
+10. **`storage/save.py`**  
     `save_report_markdown()` writes `reports/<time>-<question>.md`.
 
-11. **Back to `ui.py`**  
+11. **Back to `ui/app.py`**  
     The page shows the answer, the check result, and the sources with their facts.
 
-If a page returns `http_404`, `pages.py` drops that page and the later steps continue with the kept pages.
+If a page returns `http_404`, `retrieval/pages.py` drops that page and the later steps continue with the kept pages.
 
 If Groq returns HTTP 429, `ask_text()` waits and tries once more.
 
@@ -501,23 +501,23 @@ If Groq returns HTTP 429, `ask_text()` waits and tries once more.
 
 ```text
 src/research_agent/
-  config.py          settings from .env
-  llm/client.py      talk to Groq
-  planner.py         Step 1: search queries
-  search.py          Step 2: Tavily hits and cache
-  pages.py           Step 3: fetch and clean pages
-  facts.py           Step 4: facts with source URLs
-  report.py          Step 5: cited report
-  check.py           Step 6: disagreements and missing support
-  ui.py              Step 7: Streamlit screen
-  trust.py           rank sources
-  save.py            save Markdown reports
-  pipeline.py        run_research()
-cache/search/        saved Tavily hits
-reports/             saved Markdown reports
-try_queries.py       Step 1 check
-try_search.py        Step 2 check
-try_pages.py         Step 3 check
-try_facts.py         Step 4 check
-try_report.py        full pipeline check
+  config.py                 settings from .env
+  llm/client.py             talk to Groq
+  planning/planner.py       Step 1: search queries
+  retrieval/search.py       Step 2: Tavily hits and cache
+  retrieval/pages.py        Step 3: fetch and clean pages
+  retrieval/trust.py        rank sources
+  writing/facts.py          Step 4: facts with source URLs
+  writing/report.py         Step 5: cited report
+  writing/check.py          Step 6: disagreements and missing support
+  ui/app.py                 Step 7: Streamlit screen
+  storage/save.py           save Markdown reports
+  pipeline.py               run_research()
+cache/search/               saved Tavily hits
+reports/                    saved Markdown reports
+scripts/try_queries.py      Step 1 check
+scripts/try_search.py       Step 2 check
+scripts/try_pages.py        Step 3 check
+scripts/try_facts.py        Step 4 check
+scripts/try_report.py       full pipeline check
 ```
