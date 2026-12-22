@@ -2,6 +2,7 @@
 
 Step 2 starts using the Groq settings.
 Step 3 also reads the code timeout.
+Step 4 also reads the retry limit.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ class Settings:
     groq_model: str
     groq_timeout_seconds: int
     code_timeout_seconds: int
+    max_retries: int
 
 
 def get_settings() -> Settings:
@@ -35,4 +37,5 @@ def get_settings() -> Settings:
         groq_model=os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
         groq_timeout_seconds=int(os.getenv("GROQ_TIMEOUT_SECONDS", "30")),
         code_timeout_seconds=int(os.getenv("CODE_TIMEOUT_SECONDS", "10")),
+        max_retries=int(os.getenv("MAX_RETRIES", "3")),
     )

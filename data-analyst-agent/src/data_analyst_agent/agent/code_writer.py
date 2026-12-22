@@ -35,6 +35,7 @@ Python rules:
 - result must be a DataFrame, Series, number, or short table.
 
 Write code that answers the question. Do not invent column names.
+If a previous attempt failed, use the error message to fix the code.
 """.strip()
 
 
@@ -42,17 +43,41 @@ class CodeWriteError(Exception):
     """The model reply could not be read as analysis code."""
 
 
-def write_analysis_code(path: str | Path, question: str) -> dict[str, Any]:
-    """Ask Groq for Python or SQL that answers the question."""
+def write_analysis_code(
+    path: str | Path,
+    question: str,
+    previous_language: str | None = None,
+    previous_code: str | None = None,
+    error: str | None = None,
+) -> dict[str, Any]:
+    """Ask Groq for Python or SQL that answers the question.
+
+    If error is set, this is a repair attempt. Groq sees the failed code
+    and the sandbox error, then writes a new snippet.
+    """
     file_path = Path(path)
     schema_text = build_schema_text(file_path)
     kind = source_kind(file_path)
-    user_message = (
-        f"{schema_text}\n\n"
-        f"File kind: {kind}\n"
-        f"Question: {question}\n"
-        "Return JSON only."
-    )
+    parts = [
+        schema_text,
+        "",
+        f"File kind: {kind}",
+        f"Question: {question}",
+    ]
+    if error:
+        parts.extend(
+            [
+                "",
+                "The previous code failed. Fix it.",
+                f"Previous language: {previous_language or 'unknown'}",
+                "Previous code:",
+                previous_code or "",
+                "Error:",
+                error,
+            ]
+        )
+    parts.append("Return JSON only.")
+    user_message = "\n".join(parts)
     raw = ask_text(CODE_SYSTEM_PROMPT, user_message, max_tokens=1024)
     parsed = parse_code_reply(raw)
     parsed["raw"] = raw

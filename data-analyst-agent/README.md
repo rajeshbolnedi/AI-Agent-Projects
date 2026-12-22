@@ -174,6 +174,57 @@ question + schema
   -> our code checks the known region totals
 ```
 
+## Step 4 — If the code fails, send the error back
+
+A first snippet can use a wrong column name, such as `sales_amount` instead of `revenue`.
+
+Step 4 does not stop at that error. It sends the failed code and the error back to Groq. Groq writes a new snippet. Our sandbox runs it again.
+
+The first try does not count as a retry. After that, the loop may repair the code at most 3 times. `MAX_RETRIES=3`.
+
+The Step 4 check starts from broken SQL on purpose:
+
+```sql
+SELECT region, SUM(sales_amount) AS total_revenue FROM sales GROUP BY region
+```
+
+The real column is `revenue`. After the retry, the known region totals must still match.
+
+## Run Step 4
+
+```powershell
+cd "C:\AI Agents\data-analyst-agent"
+.\.venv\Scripts\Activate.ps1
+$env:PYTHONPATH = "src"
+python scripts/try_retry.py
+```
+
+You should see:
+
+- attempt 1 fails because `sales_amount` is not a column
+- attempt 2 uses `revenue`
+- the four known region totals
+- `Retry check: passed`
+
+You can also run one file:
+
+```powershell
+python scripts/try_retry.py data/sample_sales.csv
+python scripts/try_retry.py data/sample_sales.sqlite
+```
+
+## Step 4 flow
+
+```text
+broken or model-written code
+  -> sandbox runs it
+  -> if it succeeds, stop
+  -> if it fails, send the error and the failed code back to Groq
+  -> Groq writes a repair
+  -> run again
+  -> stop after 3 retries
+```
+
 ## What each file does
 
 | File | Job |
@@ -185,12 +236,14 @@ question + schema
 | `src/data_analyst_agent/data/schema.py` | Turns the profile into compact schema text for Groq. |
 | `src/data_analyst_agent/config.py` | Reads `.env`: Groq key, model, timeout. |
 | `src/data_analyst_agent/llm/client.py` | Sends a prompt to Groq and returns the reply text. |
-| `src/data_analyst_agent/agent/code_writer.py` | Asks Groq to write Python or SQL from the schema. |
+| `src/data_analyst_agent/agent/code_writer.py` | Asks Groq to write Python or SQL from the schema. On a retry, it also sends the failed code and the error. |
+| `src/data_analyst_agent/agent/loop.py` | Runs the code, and retries up to 3 times when the sandbox returns an error. |
 | `src/data_analyst_agent/sandbox/runner.py` | Starts the worker and stops it if the time limit is hit. |
 | `src/data_analyst_agent/sandbox/worker.py` | Loads the file and runs the Python or SQL code. |
 | `scripts/try_profile.py` | Step 1 check. Prints the profile. No model is called. |
 | `scripts/try_schema.py` | Step 2 check. Prints the schema, compares sizes, then asks Groq. |
 | `scripts/try_run.py` | Step 3 check. Groq writes code, the sandbox runs it, and the known totals are checked. |
+| `scripts/try_retry.py` | Step 4 check. Starts from broken SQL, sends the error back, and checks the repaired totals. |
 | `.env` | Local Groq key. Git ignores this file. |
 
 ## One file, step by step
@@ -245,6 +298,25 @@ For SQLite, `list_tables()` finds `products` and `sales`. The profiler then repe
 5. **Back to `try_run.py`**  
    The script prints the code and the result. Then it checks the four known region totals.
 
+### Step 4 example: broken column `sales_amount`
+
+1. **`scripts/try_retry.py`**  
+   The script starts with SQL that uses `sales_amount`. It calls `run_with_retries()`.
+
+2. **`sandbox/worker.py`**  
+   The first run fails. The error says that `sales_amount` is not a column.
+
+3. **`agent/loop.py`**  
+   The loop keeps that error. Because retries remain, it asks Groq to repair the code.
+
+4. **`agent/code_writer.py`**  
+   Groq sees the schema, the question, the failed SQL, and the error. It writes new code, usually with `revenue`.
+
+5. **Back to the sandbox**  
+   The repaired code runs. `try_retry.py` prints both attempts and checks the known totals.
+
+If every repair still fails, the loop stops after 3 retries and raises a retry-limit error.
+
 ## What you should notice
 
 - Step 1 prints a profile for a person. Step 2 rewrites that profile as schema text for the model.
@@ -254,7 +326,9 @@ For SQLite, `list_tables()` finds `products` and `sales`. The profiler then repe
 - SQLite schema includes both `products` and `sales`.
 - In Step 3, Groq writes the code. Our worker runs it. The printed totals must match the known answers.
 - The printed code is the code that actually ran. Later steps will keep showing that code so you can verify the answer.
+- In Step 4, a failure is information for the next attempt. The error text is what lets Groq change `sales_amount` to `revenue`.
+- The loop is finite. One first try plus at most 3 retries.
 
 ## Next step
 
-Step 4 will send a code error back to Groq so it can fix the code, with a maximum of 3 retries.
+Step 5 will create a chart and a 3-line summary of what the numbers show.

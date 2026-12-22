@@ -47,7 +47,7 @@ def run_analysis_code(
         ) from exc
 
     if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout or "unknown error").strip()
+        detail = _worker_error(completed.stdout, completed.stderr)
         raise CodeRunError(detail[:1000])
 
     try:
@@ -57,3 +57,14 @@ def run_analysis_code(
     if not result.get("ok"):
         raise CodeRunError(str(result.get("error") or "The code failed."))
     return result
+
+
+def _worker_error(stdout: str, stderr: str) -> str:
+    """Prefer the worker's JSON error text over the raw process output."""
+    try:
+        payload = json.loads(stdout or "")
+    except json.JSONDecodeError:
+        payload = None
+    if isinstance(payload, dict) and payload.get("error"):
+        return str(payload["error"]).strip()
+    return (stderr or stdout or "unknown error").strip()
