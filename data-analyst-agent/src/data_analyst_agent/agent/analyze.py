@@ -1,4 +1,4 @@
-"""Step 5: after a successful run, add a chart and a 3-line summary."""
+"""Steps 5 and 7: after a successful run, add a chart, a summary, and the code that ran."""
 
 from __future__ import annotations
 
@@ -26,5 +26,9 @@ def analyze_question(
     )
     summary = write_summary(question, outcome["result"])
     outcome["chart_path"] = str(chart_path)
+    outcome["figure"] = figure
     outcome["summary"] = summary
+    # Step 7: keep the successful snippet so the user can verify the answer.
+    outcome["ran_code"] = outcome["code"]
+    outcome["ran_language"] = outcome["language"]
     return outcome

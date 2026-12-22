@@ -312,6 +312,59 @@ Python or SQL snippet
   -> the dataset is only read
 ```
 
+## Step 7 — Show the code that ran
+
+The user should be able to verify the answer.
+
+The Streamlit page shows:
+
+- the 3-line summary
+- the chart
+- the result table
+- the exact Python or SQL that produced those numbers
+- earlier failed attempts, if a retry happened
+
+You can use the sample CSV, the sample SQLite file, or upload your own file.
+
+## Run Step 7
+
+First run the terminal check:
+
+```powershell
+cd "C:\AI Agents\data-analyst-agent"
+.\.venv\Scripts\Activate.ps1
+$env:PYTHONPATH = "src"
+python scripts/try_show_code.py
+```
+
+You should see the code that ran, the 3 summary lines, and `Show-code check: passed`.
+
+Then start the page:
+
+```powershell
+streamlit run src/data_analyst_agent/ui/app.py
+```
+
+Open the local URL Streamlit prints, usually [http://127.0.0.1:8501](http://127.0.0.1:8501).
+
+Keep **Sample CSV**, leave the question as `What is total revenue by region?`, and click **Analyze**.
+
+You should see:
+
+- a summary that names West as the highest region
+- a bar chart
+- a result table with the four region totals
+- the code that ran, on the right
+
+## Step 7 flow
+
+```text
+choose CSV or SQLite, then ask a question
+  -> analyze_question() runs Steps 4 and 5
+  -> the page shows summary, chart, and result table
+  -> the page shows ran_code, the snippet that produced those numbers
+```
+
 ## What each file does
 
 | File | Job |
@@ -331,12 +384,14 @@ Python or SQL snippet
 | `src/data_analyst_agent/sandbox/worker.py` | Loads the file and runs the Python or SQL code. |
 | `src/data_analyst_agent/charts/plot.py` | Builds a Plotly chart from the result table and saves HTML. |
 | `src/data_analyst_agent/writing/summary.py` | Asks Groq for exactly 3 summary lines from the result rows. |
+| `src/data_analyst_agent/ui/app.py` | Streamlit page. Shows the summary, chart, table, and the code that ran. |
 | `scripts/try_profile.py` | Step 1 check. Prints the profile. No model is called. |
 | `scripts/try_schema.py` | Step 2 check. Prints the schema, compares sizes, then asks Groq. |
 | `scripts/try_run.py` | Step 3 check. Groq writes code, the sandbox runs it, and the known totals are checked. |
 | `scripts/try_retry.py` | Step 4 check. Starts from broken SQL, sends the error back, and checks the repaired totals. |
 | `scripts/try_chart.py` | Step 5 check. Runs the question, writes a chart, and checks the 3-line summary. |
 | `scripts/try_safety.py` | Step 6 check. Confirms unsafe code is blocked and a read-only query still runs. |
+| `scripts/try_show_code.py` | Step 7 check. Confirms the result includes the code that actually ran. |
 | `output/` | Saved chart HTML files. Git ignores this folder. |
 | `.env` | Local Groq key. Git ignores this file. |
 
@@ -442,6 +497,20 @@ If every repair still fails, the loop stops after 3 retries and raises a retry-l
 4. **Safe query**  
    `SELECT region, SUM(revenue) ...` still runs, because it only reads the data.
 
+### Step 7 example: verify the answer
+
+1. **`ui/app.py`**  
+   You choose Sample CSV and click **Analyze**. The page calls `analyze_question()`.
+
+2. **`agent/analyze.py`**  
+   The retry loop runs the code. Then the chart and summary are created. The successful snippet is stored as `ran_code`.
+
+3. **Back to `ui/app.py`**  
+   The left side shows the summary, chart, and table. The right side shows `ran_code`.
+
+4. **You check the answer**  
+   If the table says West is 14330, the printed code should be the query or pandas line that computed those totals.
+
 ## What you should notice
 
 - Step 1 prints a profile for a person. Step 2 rewrites that profile as schema text for the model.
@@ -457,7 +526,8 @@ If every repair still fails, the loop stops after 3 retries and raises a retry-l
 - West has the highest revenue, 14330. A correct summary should be able to say that from the result rows.
 - In Step 6, a prompt rule is not enough. `safety.py` is the real check before any code runs.
 - Safe analysis still works. The known revenue-by-region query still returns the four totals.
+- In Step 7, the page shows the code that ran. You can compare that code with the table and chart.
 
 ## Next step
 
-Step 7 will show the code that ran so users can verify the answer.
+The 7 build steps are done. Optional extras: 20 test questions with known answers, detect questions the data cannot answer, and export the analysis.
