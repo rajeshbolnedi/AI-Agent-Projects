@@ -225,6 +225,54 @@ broken or model-written code
   -> stop after 3 retries
 ```
 
+## Step 5 — Create a chart and a 3-line summary
+
+After the code succeeds, two more things happen:
+
+1. Our code builds a Plotly bar chart from the result table.
+2. Groq writes a 3-line summary from that same result table.
+
+The chart is drawn by our code, not by the model. The summary may use only numbers that appear in the result rows.
+
+The chart is saved as an HTML file under `output/`. Open that file in a browser to see the bars.
+
+## Run Step 5
+
+```powershell
+cd "C:\AI Agents\data-analyst-agent"
+.\.venv\Scripts\Activate.ps1
+pip install -e .
+$env:PYTHONPATH = "src"
+python scripts/try_chart.py
+```
+
+You should see:
+
+- the known region totals
+- a chart path, such as `output/sample_sales-csv-chart.html`
+- exactly 3 summary lines
+- `Chart and summary check: passed`
+
+Then open the HTML chart file in your browser.
+
+You can also run one file:
+
+```powershell
+python scripts/try_chart.py data/sample_sales.csv
+python scripts/try_chart.py data/sample_sales.sqlite
+```
+
+## Step 5 flow
+
+```text
+question
+  -> Step 4 retry loop runs the analysis code
+  -> result table
+  -> charts/plot.py builds a Plotly bar chart
+  -> writing/summary.py asks Groq for 3 lines from the result rows
+  -> try_chart.py prints the chart path and the summary
+```
+
 ## What each file does
 
 | File | Job |
@@ -238,12 +286,17 @@ broken or model-written code
 | `src/data_analyst_agent/llm/client.py` | Sends a prompt to Groq and returns the reply text. |
 | `src/data_analyst_agent/agent/code_writer.py` | Asks Groq to write Python or SQL from the schema. On a retry, it also sends the failed code and the error. |
 | `src/data_analyst_agent/agent/loop.py` | Runs the code, and retries up to 3 times when the sandbox returns an error. |
+| `src/data_analyst_agent/agent/analyze.py` | After a successful run, adds the chart and the 3-line summary. |
 | `src/data_analyst_agent/sandbox/runner.py` | Starts the worker and stops it if the time limit is hit. |
 | `src/data_analyst_agent/sandbox/worker.py` | Loads the file and runs the Python or SQL code. |
+| `src/data_analyst_agent/charts/plot.py` | Builds a Plotly chart from the result table and saves HTML. |
+| `src/data_analyst_agent/writing/summary.py` | Asks Groq for exactly 3 summary lines from the result rows. |
 | `scripts/try_profile.py` | Step 1 check. Prints the profile. No model is called. |
 | `scripts/try_schema.py` | Step 2 check. Prints the schema, compares sizes, then asks Groq. |
 | `scripts/try_run.py` | Step 3 check. Groq writes code, the sandbox runs it, and the known totals are checked. |
 | `scripts/try_retry.py` | Step 4 check. Starts from broken SQL, sends the error back, and checks the repaired totals. |
+| `scripts/try_chart.py` | Step 5 check. Runs the question, writes a chart, and checks the 3-line summary. |
+| `output/` | Saved chart HTML files. Git ignores this folder. |
 | `.env` | Local Groq key. Git ignores this file. |
 
 ## One file, step by step
@@ -317,6 +370,23 @@ For SQLite, `list_tables()` finds `products` and `sales`. The profiler then repe
 
 If every repair still fails, the loop stops after 3 retries and raises a retry-limit error.
 
+### Step 5 example: `What is total revenue by region?`
+
+1. **`scripts/try_chart.py`**  
+   The script calls `analyze_question()`.
+
+2. **`agent/loop.py`**  
+   The retry loop writes and runs the analysis code, same as Step 4.
+
+3. **`charts/plot.py`**  
+   Our code reads the result rows. It uses `region` as the bar labels and `total_revenue` as the bar heights. It saves `output/sample_sales-csv-chart.html`.
+
+4. **`writing/summary.py`**  
+   Groq sees the question and the result rows only. It writes 3 lines, such as which region is highest.
+
+5. **Back to `try_chart.py`**  
+   The script prints the chart path and the 3 lines. Then it checks that the chart file exists and the summary has 3 lines.
+
 ## What you should notice
 
 - Step 1 prints a profile for a person. Step 2 rewrites that profile as schema text for the model.
@@ -328,7 +398,9 @@ If every repair still fails, the loop stops after 3 retries and raises a retry-l
 - The printed code is the code that actually ran. Later steps will keep showing that code so you can verify the answer.
 - In Step 4, a failure is information for the next attempt. The error text is what lets Groq change `sales_amount` to `revenue`.
 - The loop is finite. One first try plus at most 3 retries.
+- In Step 5, the chart comes from the result table. The summary also comes from that table, not from the full dataset.
+- West has the highest revenue, 14330. A correct summary should be able to say that from the result rows.
 
 ## Next step
 
-Step 5 will create a chart and a 3-line summary of what the numbers show.
+Step 6 will block unsafe operations: no network, no file deletes, and read-only data.
