@@ -91,6 +91,69 @@ flowchart LR
     PIPE -->|32. answer, check, sources| UI
 ```
 
+## Design patterns
+
+This project uses a small set of patterns. Each one has a job in the code.
+
+```mermaid
+flowchart LR
+    UI[UI or try_report.py] --> FACADE[Facade: run_research]
+    FACADE --> PIPE[Pipeline stages]
+    PIPE --> PLAN[Plan queries]
+    PLAN --> CACHE[Cache-aside search]
+    CACHE --> FILTER[Filter junk pages]
+    FILTER --> RANK[Rank by trust]
+    RANK --> FACTS[Extract facts per page]
+    FACTS --> REPORT[Write cited report]
+    REPORT --> CHECK[Check citations and support]
+    CHECK --> SAVE[Save Markdown]
+```
+
+### 1. Facade
+
+The UI and `scripts/try_report.py` both call one function, `run_research()` in `pipeline.py`.
+
+That function hides planning, search, page cleaning, fact extraction, report writing, checking, and saving.
+
+### 2. Pipeline
+
+`run_research()` runs fixed stages in order:
+
+1. plan queries
+2. search
+3. fetch and clean pages
+4. rank pages
+5. extract facts
+6. write the report
+7. check the report
+8. save Markdown
+
+Each stage receives the output of the stage before it. `planning/`, `retrieval/`, `writing/`, and `storage/` each own one part of that path.
+
+### 3. Cache-aside
+
+`search_web()` in `retrieval/search.py` looks in `cache/search` first.
+
+On a cache hit, Tavily is skipped. On a cache miss, Tavily is called and the hits are saved for the next identical query.
+
+### 4. Filter
+
+`collect_pages()` keeps a page only when it is usable. It drops a hit for `missing_url`, `duplicate_url`, `fetch_failed`, `http_404`, `not_html`, or `too_short`.
+
+Later stages read the kept pages. Dropped pages stay in `dropped` with a reason.
+
+### 5. Source of truth
+
+The model may write a fact and a URL. `parse_fact_list()` keeps the fact text and writes the fetched page URL into `source_url`.
+
+`number_sources()` then builds the numbered Sources list from those real URLs.
+
+### 6. Retry
+
+If Groq returns HTTP 429, `ask_text()` waits and tries once more.
+
+If fact JSON cannot be parsed, `extract_facts_from_page()` asks once more. The pipeline stays finite because each retry happens once.
+
 ## Simple questions
 
 ### 1. Why do we turn one question into 3-5 search queries?

@@ -82,6 +82,58 @@ flowchart LR
     LOOP -->|10. show answer, tool used, request id| UI
 ```
 
+## Design patterns
+
+This project uses a small set of patterns. Each one has a job in the code.
+
+```mermaid
+flowchart LR
+    UI[Chat UI] --> FACADE[Facade: run_agent]
+    FACADE --> LOOP[Agent loop]
+    LOOP --> ADAPTER[Adapter: Groq or Ollama]
+    LOOP --> REG[Registry: TOOLS]
+    REG --> GATE[Validation gate: Pydantic]
+    GATE --> TOOLS[calculator, weather, calendar]
+    LOOP --> ERR[Error translator]
+    LOOP --> LOG[Request log]
+```
+
+### 1. Agent loop
+
+`run_agent()` in `agent/loop.py` repeats one cycle: ask the model, run any requested tools, send the results back, then ask again.
+
+The loop stops when the model answers with text, or when `MAX_STEPS=5` is used.
+
+### 2. Facade
+
+The chat UI calls one function, `run_agent()`. That function hides the model call, the tool loop, the error handling, and the request log.
+
+`ui/app.py` shows the answer after `run_agent()` returns.
+
+### 3. Registry
+
+`tools/registry.py` keeps one `TOOLS` map. Each entry has a name, a JSON schema, a Pydantic model, and a Python handler.
+
+`list_tool_schemas()` gives the model the JSON list. `run_tool()` looks up the matching handler. Adding a tool means adding one registry entry.
+
+### 4. Adapter
+
+`chat_messages()` in `llm/client.py` talks to Groq or Ollama. Both replies are turned into the same shape: `content` and `tool_calls`.
+
+The loop uses that shared shape for both providers.
+
+### 5. Validation gate
+
+`validate_tool_arguments()` checks the model's arguments with Pydantic before any tool runs.
+
+If the city is empty or the math expression is invalid, the tool stays idle and the loop gets a clear error.
+
+### 6. Error translator
+
+`format_tool_error()` turns a tool failure into a message the model can read.
+
+`user_facing_model_error()` turns a model failure into a short chat message. The detailed provider text goes to `logs/agent.jsonl`.
+
 ## Simple questions
 
 ### 1. How does the model know whether it needs a tool call?

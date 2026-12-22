@@ -82,6 +82,65 @@ flowchart LR
     AN -->|18. summary, chart, table, ran_code| UI
 ```
 
+## Design patterns
+
+This project uses a small set of patterns. Each one has a job in the code.
+
+```mermaid
+flowchart LR
+    UI[Streamlit UI] --> FACADE[Facade: analyze_question]
+    FACADE --> ADAPTER[Adapter: CSV or SQLite]
+    ADAPTER --> SCHEMA[Schema projection]
+    SCHEMA --> WRITER[Groq writes code]
+    WRITER --> GUARD[Safety guard]
+    GUARD --> WORKER[Worker sandbox]
+    WORKER --> RETRY[Retry with error feedback]
+    RETRY --> CHART[Chart from result table]
+    CHART --> SUM[3-line summary]
+```
+
+### 1. Facade
+
+The UI calls one function, `analyze_question()` in `agent/analyze.py`.
+
+That function hides the retry loop, the sandbox, the chart, the summary, and `ran_code`. `scripts/try_show_code.py` uses the same function.
+
+### 2. Adapter
+
+`load_source()` in `data/load.py` reads a CSV file or a SQLite table and returns a pandas DataFrame.
+
+Later steps profile and analyze that same DataFrame for both file types.
+
+### 3. Schema projection
+
+`build_schema_text()` sends Groq column names, types, missing counts, and 5 sample rows.
+
+The full CSV or SQLite file stays on disk. The worker loads it only when the code runs.
+
+### 4. Safety guard
+
+`check_code()` in `sandbox/safety.py` inspects Python with the AST and inspects SQL for a read-only `SELECT` or `WITH`.
+
+`runner.py` calls this check before the worker starts. The worker calls it again before the snippet runs.
+
+### 5. Worker sandbox
+
+`runner.py` starts `sandbox/worker.py` in a separate process and waits up to `CODE_TIMEOUT_SECONDS`.
+
+A slow or broken snippet is stopped. The main program stays alive.
+
+### 6. Retry with error feedback
+
+`run_with_retries()` sends a failed snippet and its error back to Groq.
+
+The first try is followed by at most `MAX_RETRIES=3` repairs. After that, the loop raises `RetryLimitError`.
+
+### 7. Result-table chart
+
+`build_chart()` draws the Plotly chart from the result rows. Groq writes the 3-line summary from those same rows.
+
+The numbers on the page come from the code that ran.
+
 ## Simple questions
 
 ### 1. Why profile the data before asking the model?
