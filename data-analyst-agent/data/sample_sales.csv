@@ -1,0 +1,41 @@
+order_id,order_date,region,product,category,quantity,unit_price,revenue,customer_segment,sales_rep
+1001,2026-01-05,North,Laptop,Electronics,2,900,1800,Corporate,Asha
+1002,2026-01-08,South,Phone,Electronics,5,400,2000,Consumer,Ravi
+1003,2026-01-12,East,Tablet,Electronics,3,350,1050,Home Office,
+1004,2026-01-15,West,Monitor,Electronics,4,220,880,Corporate,Meera
+1005,2026-01-19,North,Keyboard,Accessories,10,40,400,Consumer,Asha
+1006,2026-01-22,South,Laptop,Electronics,1,900,900,Corporate,Ravi
+1007,2026-01-28,East,Phone,Electronics,2,400,800,,Kiran
+1008,2026-02-02,West,Tablet,Electronics,6,350,2100,Consumer,Meera
+1009,2026-02-06,North,Monitor,Electronics,3,220,660,Home Office,Asha
+1010,2026-02-10,South,Keyboard,Accessories,8,40,320,Consumer,Ravi
+1011,2026-02-14,East,Laptop,Electronics,2,900,1800,Corporate,Kiran
+1012,2026-02-18,West,Phone,Electronics,4,400,1600,Consumer,
+1013,2026-02-23,North,Tablet,Electronics,1,350,350,Home Office,Asha
+1014,2026-02-27,South,Monitor,Electronics,5,220,1100,Corporate,Ravi
+1015,2026-03-03,East,Keyboard,Accessories,12,40,480,Consumer,Kiran
+1016,2026-03-07,West,Laptop,Electronics,3,900,2700,Corporate,Meera
+1017,2026-03-11,North,Phone,Electronics,6,400,2400,Consumer,Asha
+1018,2026-03-16,South,Tablet,Electronics,2,350,700,,Ravi
+1019,2026-03-20,East,Monitor,Electronics,2,220,440,Home Office,Kiran
+1020,2026-03-24,West,Keyboard,Accessories,15,40,600,Consumer,Meera
+1021,2026-04-02,North,Laptop,Electronics,1,900,900,Corporate,Asha
+1022,2026-04-06,South,Phone,Electronics,3,400,1200,Consumer,Ravi
+1023,2026-04-10,East,Tablet,Electronics,4,350,1400,Home Office,Kiran
+1024,2026-04-14,West,Monitor,Electronics,6,220,1320,Corporate,Meera
+1025,2026-04-18,North,Keyboard,Accessories,9,40,360,Consumer,
+1026,2026-04-22,South,Laptop,Electronics,2,900,1800,Corporate,Ravi
+1027,2026-04-27,East,Phone,Electronics,7,400,2800,Consumer,Kiran
+1028,2026-05-01,West,Tablet,Electronics,3,350,1050,Home Office,Meera
+1029,2026-05-05,North,Monitor,Electronics,4,220,880,Corporate,Asha
+1030,2026-05-09,South,Keyboard,Accessories,11,40,440,Consumer,Ravi
+1031,2026-05-13,East,Laptop,Electronics,1,900,900,Home Office,Kiran
+1032,2026-05-18,West,Phone,Electronics,5,400,2000,Consumer,Meera
+1033,2026-05-22,North,Tablet,Electronics,2,350,700,Corporate,Asha
+1034,2026-05-27,South,Monitor,Electronics,3,220,660,,Ravi
+1035,2026-06-03,East,Keyboard,Accessories,14,40,560,Consumer,Kiran
+1036,2026-06-08,West,Laptop,Electronics,2,900,1800,Corporate,Meera
+1037,2026-06-12,North,Phone,Electronics,4,400,1600,Consumer,Asha
+1038,2026-06-17,South,Tablet,Electronics,5,350,1750,Home Office,Ravi
+1039,2026-06-21,East,Monitor,Electronics,1,220,220,Corporate,Kiran
+1040,2026-06-26,West,Keyboard,Accessories,7,40,280,Consumer,Meera
