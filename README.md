@@ -15,3 +15,7 @@ Learning rebuild in [`research-agent/`](research-agent/). All 7 steps are done: 
 ## Project 03 — Data Analyst Agent
 
 Learning rebuild in [`data-analyst-agent/`](data-analyst-agent/). All 7 steps are done: profile CSV or SQLite data, send the schema to Groq, run model-written code with a time limit, retry failures, add a chart and 3-line summary, block unsafe operations, and show the code that ran in a Streamlit UI. Design patterns: facade, adapter, schema projection, safety guard, worker sandbox, retry with error feedback, and result-table chart.
+
+## Project 04 — Multi-Agent Content Team
+
+Learning rebuild in [`multi-agent-content-team/`](multi-agent-content-team/). A planner, researcher, writer, and reviewer turn one brief into a reviewed article. The team uses Groq and Tavily, and it is built one step at a time.
