@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from research_agent.config import Settings, get_settings
-from research_agent.planning.planner import plan_search_queries
+from research_agent.agents.planner import plan_search_queries
 from research_agent.retrieval.pages import collect_pages
 from research_agent.retrieval.search import collect_search_results
 from research_agent.retrieval.trust import rank_pages

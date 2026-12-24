@@ -38,14 +38,14 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    UI[ui/app.py] -->|1. file and question| AN[agent/analyze.py]
-    AN -->|2. write and run with retries| LOOP[agent/loop.py]
+    UI[ui/app.py] -->|1. file and question| AN[agents/analyze.py]
+    AN -->|2. write and run with retries| LOOP[agents/loop.py]
     LOOP -->|3. load settings| CFG[config.py]
     CFG --> ENV[.env]
     ENV --> CFG
     CFG --> LOOP
 
-    LOOP -->|4. question| WRITE[agent/code_writer.py]
+    LOOP -->|4. question| WRITE[agents/code_writer.py]
     WRITE -->|5. profile and schema| SCH[data/schema.py]
     SCH --> PROF[data/profile.py]
     PROF --> LOAD[data/load.py]
@@ -62,7 +62,7 @@ flowchart LR
     WRITE --> LOOP
 
     LOOP -->|8. run the snippet| RUN[sandbox/runner.py]
-    RUN -->|9. check safety| SAFE[sandbox/safety.py]
+    RUN -->|9. check safety| SAFE[guardrails/safety.py]
     SAFE -->|10. allowed code| RUN
     RUN -->|11. start worker| WORK[sandbox/worker.py]
     WORK --> FILE
@@ -101,7 +101,7 @@ flowchart LR
 
 ### 1. Facade
 
-The UI calls one function, `analyze_question()` in `agent/analyze.py`.
+The UI calls one function, `analyze_question()` in `agents/analyze.py`.
 
 That function hides the retry loop, the sandbox, the chart, the summary, and `ran_code`. `scripts/try_show_code.py` uses the same function.
 
@@ -119,7 +119,7 @@ The full CSV or SQLite file stays on disk. The worker loads it only when the cod
 
 ### 4. Safety guard
 
-`check_code()` in `sandbox/safety.py` inspects Python with the AST and inspects SQL for a read-only `SELECT` or `WITH`.
+`check_code()` in `guardrails/safety.py` inspects Python with the AST and inspects SQL for a read-only `SELECT` or `WITH`.
 
 `runner.py` calls this check before the worker starts. The worker calls it again before the snippet runs.
 
@@ -163,7 +163,7 @@ All 40 sales rows are not needed to write `SUM(revenue) GROUP BY region`.
 
 ### 3. Who writes the analysis code?
 
-Groq writes it. `write_analysis_code()` in `agent/code_writer.py` sends the schema and the question. The model returns JSON:
+Groq writes it. `write_analysis_code()` in `agents/code_writer.py` sends the schema and the question. The model returns JSON:
 
 ```json
 {"language": "sql", "code": "SELECT region, SUM(revenue) AS total_revenue FROM sales GROUP BY region"}
@@ -179,7 +179,7 @@ SQLite is opened read-only. The SQLite file has two tables: `sales` and `product
 
 ### 5. What happens if the code fails?
 
-`run_with_retries()` in `agent/loop.py` sends the failed code and the error back to Groq.
+`run_with_retries()` in `agents/loop.py` sends the failed code and the error back to Groq.
 
 The Step 4 check starts with a fake column, `sales_amount`. The real column is `revenue`. Groq usually repairs that on the first retry.
 
@@ -199,7 +199,7 @@ For `What is total revenue by region?`, a correct summary can say West is highes
 
 ### 8. What unsafe operations are blocked?
 
-`check_code()` in `sandbox/safety.py` blocks:
+`check_code()` in `guardrails/safety.py` blocks:
 - Python imports
 - `open()` and file writes such as `to_csv`
 - file deletes
@@ -435,7 +435,7 @@ Groq wrote analysis code. The worker ran it against the file on disk.
 python scripts/try_run.py
 ```
 
-Files: `src/data_analyst_agent/agent/code_writer.py`, `src/data_analyst_agent/sandbox/runner.py`, `src/data_analyst_agent/sandbox/worker.py`
+Files: `src/data_analyst_agent/agents/code_writer.py`, `src/data_analyst_agent/sandbox/runner.py`, `src/data_analyst_agent/sandbox/worker.py`
 
 ### Step 4 — If the code fails, send the error back
 
@@ -445,7 +445,7 @@ We started from broken SQL that used `sales_amount`. The error went back to Groq
 python scripts/try_retry.py
 ```
 
-File: `src/data_analyst_agent/agent/loop.py`
+File: `src/data_analyst_agent/agents/loop.py`
 
 ### Step 5 — Create a chart and a 3-line summary
 
@@ -455,7 +455,7 @@ Our code drew a Plotly chart from the result table. Groq wrote 3 summary lines f
 python scripts/try_chart.py
 ```
 
-Files: `src/data_analyst_agent/charts/plot.py`, `src/data_analyst_agent/writing/summary.py`, `src/data_analyst_agent/agent/analyze.py`
+Files: `src/data_analyst_agent/charts/plot.py`, `src/data_analyst_agent/writing/summary.py`, `src/data_analyst_agent/agents/analyze.py`
 
 ### Step 6 — Block unsafe operations
 
@@ -465,7 +465,7 @@ We blocked imports, file writes, deletes, network reads, and non-SELECT SQL. A n
 python scripts/try_safety.py
 ```
 
-File: `src/data_analyst_agent/sandbox/safety.py`
+File: `src/data_analyst_agent/guardrails/safety.py`
 
 ### Step 7 — Show the code that ran
 
@@ -483,13 +483,13 @@ File: `src/data_analyst_agent/ui/app.py`
 | File | Job |
 |---|---|
 | `ui/app.py` | Lets you choose a file and a question, shows the data profile, then shows the summary, chart, table, and the code that ran. |
-| `agent/analyze.py` | Runs one question, then adds the chart, summary, and `ran_code`. |
-| `agent/loop.py` | Writes and runs code, and retries up to 3 times when the sandbox returns an error. |
-| `agent/code_writer.py` | Asks Groq to write Python or SQL from the schema. On a retry, it also sends the failed code and the error. |
+| `agents/analyze.py` | Runs one question, then adds the chart, summary, and `ran_code`. |
+| `agents/loop.py` | Writes and runs code, and retries up to 3 times when the sandbox returns an error. |
+| `agents/code_writer.py` | Asks Groq to write Python or SQL from the schema. On a retry, it also sends the failed code and the error. |
 | `data/load.py` | Loads a CSV or one SQLite table into pandas. |
 | `data/profile.py` | Counts rows, columns, types, missing values, and sample rows. |
 | `data/schema.py` | Turns the profile into compact schema text for Groq. |
-| `sandbox/safety.py` | Blocks imports, file writes, deletes, network reads, and non-SELECT SQL. |
+| `guardrails/safety.py` | Blocks imports, file writes, deletes, network reads, and non-SELECT SQL. |
 | `sandbox/runner.py` | Checks safety, starts the worker, and stops it if the time limit is hit. |
 | `sandbox/worker.py` | Loads the file and runs the Python or SQL code. |
 | `charts/plot.py` | Builds a Plotly chart from the result table and saves HTML. |
@@ -509,28 +509,28 @@ Example: `What is total revenue by region?` on `data/sample_sales.csv`
 1. **`ui/app.py`**  
    You keep Sample CSV, leave the question, and click **Analyze**. The page calls `analyze_question()`.
 
-2. **`agent/analyze.py`**  
+2. **`agents/analyze.py`**  
    This calls `run_with_retries()`.
 
-3. **`agent/loop.py`**  
+3. **`agents/loop.py`**  
    The loop asks `write_analysis_code()` for Python or SQL.
 
 4. **`data/schema.py`**  
    The schema is built from the Step 1 profile. Groq sees columns, types, missing counts, and 5 sample rows. Order `1040` stays out of the prompt.
 
-5. **`agent/code_writer.py`**  
+5. **`agents/code_writer.py`**  
    Groq returns JSON with `language` and `code`.
 
 6. **`sandbox/runner.py`**  
    `run_analysis_code()` calls `check_code()`, then starts `sandbox/worker.py` and waits up to 10 seconds.
 
-7. **`sandbox/safety.py`**  
+7. **`guardrails/safety.py`**  
    The checker allows a read-only query. It would block `DELETE FROM sales` or `df.to_csv(...)`. The worker checks the same rules again before it runs the snippet.
 
 8. **`sandbox/worker.py`**  
    DuckDB loads the CSV as table `sales`. The SQL runs. The worker returns the result rows.
 
-9. **Back to `agent/loop.py`**  
+9. **Back to `agents/loop.py`**  
    If the code failed, the error would go back to Groq. If it succeeded, the loop returns the result and the code that ran.
 
 10. **`charts/plot.py`**  
@@ -547,20 +547,21 @@ If the first code used `sales_amount`, step 8 would fail, step 9 would retry, an
 ## Project files
 
 ```text
+prompts/                    schema, code, and summary prompts
 src/data_analyst_agent/
   config.py                 settings from .env
   llm/client.py             talk to Groq
   data/load.py              Step 1: load CSV or SQLite
   data/profile.py           Step 1: profile the data
   data/schema.py            Step 2: schema text for the model
-  agent/code_writer.py      Step 3: Groq writes Python or SQL
+  agents/code_writer.py     Step 3: Groq writes Python or SQL
   sandbox/runner.py         Step 3: timed worker
   sandbox/worker.py         Step 3: run the code
-  agent/loop.py             Step 4: retries
+  agents/loop.py            Step 4: retries
   charts/plot.py            Step 5: Plotly chart
   writing/summary.py        Step 5: 3-line summary
-  agent/analyze.py          Steps 5 and 7: chart, summary, ran_code
-  sandbox/safety.py         Step 6: block unsafe code
+  agents/analyze.py         Steps 5 and 7: chart, summary, ran_code
+  guardrails/safety.py      Step 6: block unsafe code
   ui/app.py                 Step 7: Streamlit screen
 data/sample_sales.csv       sample sales orders
 data/sample_sales.sqlite    sales plus products
@@ -572,4 +573,6 @@ scripts/try_retry.py        Step 4 check
 scripts/try_chart.py        Step 5 check
 scripts/try_safety.py       Step 6 check
 scripts/try_show_code.py    Step 7 check
+tests/                      offline unit checks
+evals/                      live question checks
 ```

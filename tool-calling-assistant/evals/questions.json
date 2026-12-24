@@ -1,0 +1,17 @@
+[
+  {
+    "question": "What is 12 * 7?",
+    "expect_tool": "calculator",
+    "expect_answer_contains": "84"
+  },
+  {
+    "question": "Hello! How are you?",
+    "expect_tool": null,
+    "expect_answer_contains": null
+  },
+  {
+    "question": "What's on my calendar on 2026-12-19?",
+    "expect_tool": "list_calendar_events",
+    "expect_answer_contains": "kickoff"
+  }
+]

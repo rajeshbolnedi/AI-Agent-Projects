@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import sys
 
-from tool_calling_assistant.llm.client import ask_model
+from tool_calling_assistant.llm.inference_engine import ask_model
 from tool_calling_assistant.tools.registry import list_tool_schemas
 
 

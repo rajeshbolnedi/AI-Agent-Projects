@@ -13,10 +13,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from tool_calling_assistant.agent.errors import format_tool_error, user_facing_model_error
+from tool_calling_assistant.guardrails.errors import format_tool_error, user_facing_model_error
 from tool_calling_assistant.config import Settings, get_settings
-from tool_calling_assistant.llm.client import SYSTEM_PROMPT, ModelCallError, chat_messages
-from tool_calling_assistant.agent.logging_setup import clip, log_event, new_request_id
+from tool_calling_assistant.llm.errors import ModelCallError
+from tool_calling_assistant.llm.inference_engine import chat_messages
+from tool_calling_assistant.prompts import SYSTEM_PROMPT
+from tool_calling_assistant.agents.logging_setup import clip, log_event, new_request_id
 from tool_calling_assistant.tools.registry import list_tool_schemas, run_tool
 
 MAX_HISTORY_MESSAGES = 12

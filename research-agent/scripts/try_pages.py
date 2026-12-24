@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import sys
 
-from research_agent.planning.planner import plan_search_queries
+from research_agent.agents.planner import plan_search_queries
 from research_agent.retrieval.pages import collect_pages
 from research_agent.retrieval.search import collect_search_results
 

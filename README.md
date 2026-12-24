@@ -2,6 +2,8 @@
 
 Workspace for AI agent projects.
 
+Each project keeps prompts in `prompts/`, model calls in `llm/`, agent flow in `agents/`, and safety checks in `guardrails/`. Retrieval stays only in the research agent, because that is the project that searches the web.
+
 ## Project 01 — Tool-Calling Assistant
 
 Learning rebuild in [`tool-calling-assistant/`](tool-calling-assistant/). All 7 steps are done: tools, model calls, Pydantic checks, tool results, a 5-step loop, error messages, and a chat UI. The chat also remembers earlier turns, writes request logs, and shows safe model errors. Design patterns: agent loop, facade, registry, adapter, validation gate, and error translator.

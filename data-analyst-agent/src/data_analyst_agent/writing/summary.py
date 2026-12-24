@@ -12,15 +12,9 @@ import re
 from typing import Any
 
 from data_analyst_agent.llm.client import ask_text
+from data_analyst_agent.prompts import load_prompt
 
-SUMMARY_SYSTEM_PROMPT = """
-You write a short insight summary for a business question.
-You receive the question and the result table from code that already ran.
-Write exactly 3 lines.
-Use only numbers that appear in the result table.
-Do not invent extra totals, regions, or causes.
-Do not add a title, bullets, or numbering.
-""".strip()
+SUMMARY_SYSTEM_PROMPT = load_prompt("summary_prompt.txt")
 
 
 class SummaryError(Exception):

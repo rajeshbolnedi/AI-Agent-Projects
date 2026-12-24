@@ -10,8 +10,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from data_analyst_agent.agent.code_writer import CodeWriteError
-from data_analyst_agent.agent.loop import RetryLimitError, run_with_retries
+from data_analyst_agent.agents.code_writer import CodeWriteError
+from data_analyst_agent.agents.loop import RetryLimitError, run_with_retries
 from data_analyst_agent.data.load import DataLoadError
 from data_analyst_agent.llm.client import ModelCallError
 from data_analyst_agent.sandbox.runner import CodeRunError

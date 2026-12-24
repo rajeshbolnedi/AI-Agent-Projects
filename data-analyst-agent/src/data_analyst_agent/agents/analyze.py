@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from data_analyst_agent.agent.loop import run_with_retries
+from data_analyst_agent.agents.loop import run_with_retries
 from data_analyst_agent.charts.plot import build_chart, save_chart_html
 from data_analyst_agent.config import PROJECT_ROOT
 from data_analyst_agent.writing.summary import write_summary

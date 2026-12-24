@@ -37,13 +37,13 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    UI[ui/app.py or scripts/try_report.py] -->|1. question| PIPE[pipeline.py]
+    UI[ui/app.py or scripts/try_report.py] -->|1. question| PIPE[agents/pipeline.py]
     PIPE -->|2. load settings| CFG[config.py]
     CFG --> ENV[.env]
     ENV --> CFG
     CFG --> PIPE
 
-    PIPE -->|3. question| PLAN[planning/planner.py]
+    PIPE -->|3. question| PLAN[agents/planner.py]
     PLAN -->|4. QUERY_SYSTEM_PROMPT| LLM[llm/client.py]
     LLM --> GROQ[Groq]
     GROQ -->|5. JSON queries| LLM
@@ -111,7 +111,7 @@ flowchart LR
 
 ### 1. Facade
 
-The UI and `scripts/try_report.py` both call one function, `run_research()` in `pipeline.py`.
+The UI and `scripts/try_report.py` both call one function, `run_research()` in `agents/pipeline.py`.
 
 That function hides planning, search, page cleaning, fact extraction, report writing, checking, and saving.
 
@@ -128,7 +128,7 @@ That function hides planning, search, page cleaning, fact extraction, report wri
 7. check the report
 8. save Markdown
 
-Each stage receives the output of the stage before it. `planning/`, `retrieval/`, `writing/`, and `storage/` each own one part of that path.
+Each stage receives the output of the stage before it. `agents/`, `retrieval/`, `writing/`, and `storage/` each own one part of that path.
 
 ### 3. Cache-aside
 
@@ -160,7 +160,7 @@ If fact JSON cannot be parsed, `extract_facts_from_page()` asks once more. The p
 
 One search of the original question can miss useful pages.
 
-`plan_search_queries()` in `planning/planner.py` asks the model for 3 to 5 queries. `MIN_QUERIES=3` and `MAX_QUERIES=5`. `check_query_count()` keeps the list only when the count is in that range.
+`plan_search_queries()` in `agents/planner.py` asks the model for 3 to 5 queries. `MIN_QUERIES=3` and `MAX_QUERIES=5`. `check_query_count()` keeps the list only when the count is in that range.
 
 ### 2. Why do we use Tavily?
 
@@ -426,7 +426,7 @@ We asked the model for search queries, then checked the list.
 python scripts/try_queries.py
 ```
 
-Files: `src/research_agent/planning/planner.py`, `src/research_agent/llm/client.py`, `src/research_agent/config.py`
+Files: `src/research_agent/agents/planner.py`, `src/research_agent/llm/client.py`, `src/research_agent/config.py`
 
 ### Step 2 — Call a search API and collect the top results
 
@@ -494,15 +494,15 @@ File: `src/research_agent/ui/app.py`
 
 `rank_pages()` puts docs and papers above forums. `search_web()` stores Tavily hits in `cache/search`. `save_report_markdown()` writes each finished report to `reports/`.
 
-Files: `src/research_agent/retrieval/trust.py`, `src/research_agent/retrieval/search.py`, `src/research_agent/storage/save.py`, `src/research_agent/pipeline.py`
+Files: `src/research_agent/retrieval/trust.py`, `src/research_agent/retrieval/search.py`, `src/research_agent/storage/save.py`, `src/research_agent/agents/pipeline.py`
 
 ## What each file does
 
 | File | Job |
 |---|---|
 | `ui/app.py` | Asks for a question, then shows the answer, the check, and the sources. |
-| `pipeline.py` | Runs `run_research()`: plan, search, read, rank, extract, write, check, save. |
-| `planning/planner.py` | Turns the question into 3-5 search queries. |
+| `agents/pipeline.py` | Runs `run_research()`: plan, search, read, rank, extract, write, check, save. |
+| `agents/planner.py` | Turns the question into 3-5 search queries. |
 | `retrieval/search.py` | Calls Tavily, or reads `cache/search` for a repeated query. |
 | `retrieval/pages.py` | Fetches pages, cleans HTML, drops duplicates and junk. |
 | `retrieval/trust.py` | Ranks pages so docs and papers come before forums. |
@@ -526,10 +526,10 @@ Example: `What is retrieval-augmented generation?`
 1. **`ui/app.py` or `scripts/try_report.py`**  
    You enter the question. Both call `run_research()`.
 
-2. **`pipeline.py`**  
+2. **`agents/pipeline.py`**  
    The pipeline loads settings from `config.py` and starts the steps in order.
 
-3. **`planning/planner.py`**  
+3. **`agents/planner.py`**  
    `plan_search_queries()` asks Groq for 3 to 5 queries.
 
 4. **`retrieval/search.py`**  
@@ -563,19 +563,21 @@ If Groq returns HTTP 429, `ask_text()` waits and tries once more.
 ## Project files
 
 ```text
+prompts/                    query, fact, report, and check prompts
 src/research_agent/
   config.py                 settings from .env
   llm/client.py             talk to Groq
-  planning/planner.py       Step 1: search queries
+  agents/planner.py         Step 1: search queries
   retrieval/search.py       Step 2: Tavily hits and cache
   retrieval/pages.py        Step 3: fetch and clean pages
   retrieval/trust.py        rank sources
   writing/facts.py          Step 4: facts with source URLs
   writing/report.py         Step 5: cited report
   writing/check.py          Step 6: disagreements and missing support
+  guardrails/citations.py   citation checks owned by our code
   ui/app.py                 Step 7: Streamlit screen
   storage/save.py           save Markdown reports
-  pipeline.py               run_research()
+  agents/pipeline.py        run_research()
 cache/search/               saved Tavily hits
 reports/                    saved Markdown reports
 scripts/try_queries.py      Step 1 check
@@ -583,4 +585,6 @@ scripts/try_search.py       Step 2 check
 scripts/try_pages.py        Step 3 check
 scripts/try_facts.py        Step 4 check
 scripts/try_report.py       full pipeline check
+tests/                      offline unit checks
+evals/                      live question checks
 ```

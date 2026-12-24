@@ -7,26 +7,15 @@ between facts. This file does not search or write the first draft.
 from __future__ import annotations
 
 import json
-import re
 import time
 from typing import Any
 
 from research_agent.config import Settings, get_settings
+from research_agent.guardrails.citations import find_citation_problems
 from research_agent.llm.client import ModelCallError, ask_text
+from research_agent.prompts import load_prompt
 
-CHECK_SYSTEM_PROMPT = """You check a research report against its facts.
-
-Rules:
-- Return JSON only. No markdown. No extra words.
-- Use this shape: {"disagreements": ["..."], "missing_support": ["..."]}
-- Put a note in disagreements when two facts conflict.
-- Put a note in missing_support when a report claim is not supported by the facts.
-- If you find no problem, return empty lists.
-- Do not invent new facts.
-"""
-
-CITATION_RE = re.compile(r"\[(\d+)\]")
-
+CHECK_SYSTEM_PROMPT = load_prompt("check_prompt.txt")
 
 def check_report(
     question: str,
@@ -48,27 +37,6 @@ def check_report(
         "missing_support": missing_support,
         "summary": format_check_summary(ok, disagreements, missing_support),
     }
-
-
-def find_citation_problems(report_text: str, sources: list[str]) -> list[str]:
-    """Find missing citations and citation numbers that have no source."""
-    problems: list[str] = []
-    citations = [int(item) for item in CITATION_RE.findall(report_text or "")]
-    if not citations:
-        problems.append("The report has no numbered citations.")
-
-    source_count = len(sources)
-    for number in citations:
-        if number < 1 or number > source_count:
-            problems.append(f"Citation [{number}] has no matching source.")
-
-    for sentence in _sentences(report_text):
-        if CITATION_RE.search(sentence):
-            continue
-        if len(sentence.split()) < 6:
-            continue
-        problems.append(f"This claim has no citation: {sentence}")
-    return problems
 
 
 def ask_model_check(
@@ -118,11 +86,6 @@ def format_check_summary(
 
 def append_check_markdown(markdown: str, check: dict[str, Any]) -> str:
     return markdown.rstrip() + "\n\n## Check\n\n" + check["summary"] + "\n"
-
-
-def _sentences(report_text: str) -> list[str]:
-    parts = re.split(r"(?<=[.!?])\s+", (report_text or "").strip())
-    return [part.strip() for part in parts if part.strip()]
 
 
 def _string_list(value: Any) -> list[str]:

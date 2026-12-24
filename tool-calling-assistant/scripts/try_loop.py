@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
-from tool_calling_assistant.agent.loop import run_agent
+from tool_calling_assistant.agents.loop import run_agent
 from tool_calling_assistant.config import get_settings
 
 

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from data_analyst_agent.config import Settings, get_settings
-from data_analyst_agent.sandbox.safety import UnsafeCodeError, check_code
+from data_analyst_agent.guardrails.safety import UnsafeCodeError, check_code
 
 
 class CodeRunError(Exception):

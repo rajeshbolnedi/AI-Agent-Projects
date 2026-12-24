@@ -12,9 +12,10 @@ from typing import Any
 from pydantic import ValidationError
 
 from tool_calling_assistant.config import get_settings
-from tool_calling_assistant.llm.client import SYSTEM_PROMPT, chat_messages
+from tool_calling_assistant.llm.inference_engine import chat_messages
+from tool_calling_assistant.prompts import SYSTEM_PROMPT
+from tool_calling_assistant.guardrails.arguments import format_validation_error
 from tool_calling_assistant.tools.registry import (
-    format_validation_error,
     list_tool_schemas,
     run_tool,
 )

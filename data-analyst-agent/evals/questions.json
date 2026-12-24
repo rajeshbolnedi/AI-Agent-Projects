@@ -1,0 +1,14 @@
+[
+  {
+    "file": "data/sample_sales.csv",
+    "question": "What is total revenue by region?",
+    "expect_answer_contains": "14330",
+    "expect_row_count": 4
+  },
+  {
+    "file": "data/sample_sales.csv",
+    "question": "How many orders are in the data?",
+    "expect_answer_contains": "40",
+    "expect_row_count": 1
+  }
+]

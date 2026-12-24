@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import sys
 
-from research_agent.pipeline import run_research
+from research_agent.agents.pipeline import run_research
 
 
 def show(question: str) -> None:

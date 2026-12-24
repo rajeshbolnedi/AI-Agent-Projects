@@ -17,7 +17,7 @@ import duckdb
 import pandas as pd
 
 from data_analyst_agent.data.load import list_tables, load_source, source_kind
-from data_analyst_agent.sandbox.safety import check_code
+from data_analyst_agent.guardrails.safety import check_code
 
 MAX_RESULT_ROWS = 50
 SAFE_BUILTINS = {

@@ -6,9 +6,9 @@ import json
 
 from pydantic import ValidationError
 
-from tool_calling_assistant.agent.errors import format_tool_error
-from tool_calling_assistant.agent.loop import run_agent
-from tool_calling_assistant.tools.registry import validate_tool_arguments
+from tool_calling_assistant.guardrails.errors import format_tool_error
+from tool_calling_assistant.agents.loop import run_agent
+from tool_calling_assistant.guardrails.arguments import validate_tool_arguments
 from tool_calling_assistant.tools.weather import WeatherArgs
 
 

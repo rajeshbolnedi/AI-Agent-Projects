@@ -11,17 +11,9 @@ import re
 
 from research_agent.config import Settings, get_settings
 from research_agent.llm.client import ask_text
+from research_agent.prompts import load_prompt
 
-QUERY_SYSTEM_PROMPT = """You turn one research question into web search queries.
-
-Rules:
-- Return JSON only. No markdown. No extra words.
-- Use this shape: {"queries": ["query 1", "query 2", "query 3"]}
-- Write 3 to 5 queries.
-- Each query should look like text a person would type into a search box.
-- Cover different angles of the same question.
-- Do not answer the question.
-"""
+QUERY_SYSTEM_PROMPT = load_prompt("query_prompt.txt")
 
 
 def plan_search_queries(question: str, settings: Settings | None = None) -> list[str]:

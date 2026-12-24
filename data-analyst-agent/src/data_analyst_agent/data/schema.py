@@ -16,12 +16,9 @@ from typing import Any
 import pandas as pd
 
 from data_analyst_agent.data.profile import SAMPLE_ROWS, profile_source
+from data_analyst_agent.prompts import load_prompt
 
-SCHEMA_SYSTEM_PROMPT = (
-    "You are a data analyst. You receive a schema, not the full dataset. "
-    "Answer only from the schema. If the schema does not contain the fact, "
-    "say that the schema is not enough. Do not invent rows, totals, or column names."
-)
+SCHEMA_SYSTEM_PROMPT = load_prompt("schema_prompt.txt")
 
 
 def build_schema_text(path: str | Path, table: str | None = None) -> str:

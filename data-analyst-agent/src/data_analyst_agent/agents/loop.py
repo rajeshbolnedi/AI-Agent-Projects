@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from data_analyst_agent.agent.code_writer import CodeWriteError, write_analysis_code
+from data_analyst_agent.agents.code_writer import CodeWriteError, write_analysis_code
 from data_analyst_agent.config import Settings, get_settings
 from data_analyst_agent.sandbox.runner import CodeRunError, run_analysis_code
 

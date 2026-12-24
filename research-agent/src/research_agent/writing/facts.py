@@ -13,19 +13,9 @@ from typing import Any
 from research_agent.config import Settings, get_settings
 from research_agent.llm.client import ModelCallError, ask_text
 from research_agent.retrieval.pages import normalize_url
+from research_agent.prompts import load_prompt
 
-FACT_SYSTEM_PROMPT = """You extract facts from one web page.
-
-Rules:
-- Return JSON only. No markdown. No extra words.
-- Use this shape: {"facts": [{"fact": "one sentence", "source_url": "https://..."}]}
-- Write 1 to 3 facts that help answer the research question.
-- Each fact must be supported by the page text.
-- Copy source_url exactly from the SOURCE_URL line.
-- Do not invent facts, numbers, or URLs.
-- If the page has no useful fact, return {"facts": []}.
-- Close the JSON object with a final }.
-"""
+FACT_SYSTEM_PROMPT = load_prompt("fact_prompt.txt")
 
 
 def extract_facts(

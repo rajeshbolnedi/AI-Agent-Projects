@@ -1,0 +1,12 @@
+[
+  {
+    "question": "What is retrieval-augmented generation?",
+    "expect_min_sources": 1,
+    "expect_answer_contains": "retriev"
+  },
+  {
+    "question": "What is a vector database used for in RAG?",
+    "expect_min_sources": 1,
+    "expect_answer_contains": "vector"
+  }
+]

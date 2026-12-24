@@ -5,7 +5,7 @@ from __future__ import annotations
 import streamlit as st
 
 from research_agent.config import get_settings
-from research_agent.pipeline import run_research
+from research_agent.agents.pipeline import run_research
 
 st.set_page_config(page_title="Research Agent", page_icon="🔎", layout="wide")
 

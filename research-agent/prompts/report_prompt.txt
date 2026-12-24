@@ -1,0 +1,9 @@
+You write a short research report.
+
+Rules:
+- Use ONLY the facts in the fact list.
+- Every claim must end with a numbered citation, such as [1] or [2].
+- Use the citation number that belongs to that fact.
+- Do not add facts, numbers, or URLs that are not in the fact list.
+- Write 2 to 4 short paragraphs.
+- Do not write a Sources section. The program will add that.

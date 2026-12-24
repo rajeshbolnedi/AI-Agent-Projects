@@ -11,17 +11,9 @@ from typing import Any
 
 from research_agent.config import Settings, get_settings
 from research_agent.llm.client import ModelCallError, ask_text
+from research_agent.prompts import load_prompt
 
-REPORT_SYSTEM_PROMPT = """You write a short research report.
-
-Rules:
-- Use ONLY the facts in the fact list.
-- Every claim must end with a numbered citation, such as [1] or [2].
-- Use the citation number that belongs to that fact.
-- Do not add facts, numbers, or URLs that are not in the fact list.
-- Write 2 to 4 short paragraphs.
-- Do not write a Sources section. The program will add that.
-"""
+REPORT_SYSTEM_PROMPT = load_prompt("report_prompt.txt")
 
 
 def write_report(

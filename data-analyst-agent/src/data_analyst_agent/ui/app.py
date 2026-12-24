@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from data_analyst_agent.agent.analyze import analyze_question
+from data_analyst_agent.agents.analyze import analyze_question
 from data_analyst_agent.config import PROJECT_ROOT, get_settings
 from data_analyst_agent.data.load import DataLoadError, source_kind
 from data_analyst_agent.data.profile import format_profile, profile_source

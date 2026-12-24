@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from data_analyst_agent.sandbox.runner import CodeRunError, run_analysis_code
-from data_analyst_agent.sandbox.safety import UnsafeCodeError, check_code
+from data_analyst_agent.guardrails.safety import UnsafeCodeError, check_code
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CSV_PATH = PROJECT_ROOT / "data" / "sample_sales.csv"

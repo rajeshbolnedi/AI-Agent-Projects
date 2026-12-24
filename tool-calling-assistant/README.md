@@ -44,16 +44,20 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    UI[ui/app.py] -->|1. question and earlier turns| LOOP[agent/loop.py]
+    UI[ui/app.py] -->|1. question and earlier turns| LOOP[agents/loop.py]
     LOOP -->|2. load settings| CFG[config.py]
     CFG --> ENV[.env]
     ENV --> CFG
     CFG --> LOOP
 
-    LOOP -->|3. ask the model| LLM[llm/client.py]
-    LLM --> MODEL[Groq or Ollama]
-    MODEL -->|4. tool request| LLM
-    LLM --> LOOP
+    LOOP -->|3. ask the model| INF[llm/inference_engine.py]
+    INF --> FACT[llm/model_factory.py]
+    FACT --> MODEL[Groq or Ollama]
+    MODEL -->|4. raw reply| FACT
+    FACT --> INF
+    INF --> PARSE[llm/response_parser.py]
+    PARSE -->|tool request or text| INF
+    INF --> LOOP
 
     LOOP -->|5. run the tool| REG[tools/registry.py]
     REG -->|math| CALC[calculator.py]
@@ -68,16 +72,20 @@ flowchart LR
     CAL --> REG
     REG -->|6. tool result| LOOP
 
-    LOOP -->|tool failure| ERR[agent/errors.py]
+    LOOP -->|tool failure| ERR[guardrails/errors.py]
     ERR -->|clear tool error for the model| LOOP
     LOOP -->|model call failure| ERR
     ERR -->|short chat error| LOOP
 
-    LOOP -->|7. send result back| LLM
-    LLM --> MODEL
-    MODEL -->|8. final answer| LLM
-    LLM --> LOOP
-    LOOP -->|9. write request log| LOGS[agent/logging_setup.py]
+    LOOP -->|7. send result back| INF
+    INF --> FACT
+    FACT --> MODEL
+    MODEL -->|8. final answer| FACT
+    FACT --> INF
+    INF --> PARSE
+    PARSE --> INF
+    INF --> LOOP
+    LOOP -->|9. write request log| LOGS[agents/logging_setup.py]
     LOGS --> FILE[logs/agent.jsonl]
     LOOP -->|10. show answer, tool used, request id| UI
 ```
@@ -100,7 +108,7 @@ flowchart LR
 
 ### 1. Agent loop
 
-`run_agent()` in `agent/loop.py` repeats one cycle: ask the model, run any requested tools, send the results back, then ask again.
+`run_agent()` in `agents/loop.py` repeats one cycle: ask the model, run any requested tools, send the results back, then ask again.
 
 The loop stops when the model answers with text, or when `MAX_STEPS=5` is used.
 
@@ -118,7 +126,7 @@ The chat UI calls one function, `run_agent()`. That function hides the model cal
 
 ### 4. Adapter
 
-`chat_messages()` in `llm/client.py` talks to Groq or Ollama. Both replies are turned into the same shape: `content` and `tool_calls`.
+`chat_messages()` in `llm/inference_engine.py` asks `llm/model_factory.py` to call Groq or Ollama. `llm/response_parser.py` turns both replies into the same shape: `content` and `tool_calls`.
 
 The loop uses that shared shape for both providers.
 
@@ -138,8 +146,8 @@ If the city is empty or the math expression is invalid, the tool stays idle and 
 
 ### 1. How does the model know whether it needs a tool call?
 
-`llm/client.py` sends the model three things:
-- the `SYSTEM_PROMPT`
+`llm/inference_engine.py` sends the model three things:
+- the `SYSTEM_PROMPT` from `prompts/system_prompt.txt`
 - the 3 tool schemas from `list_tool_schemas()`
 - the user message, plus `history`
 
@@ -206,9 +214,9 @@ The chat does not crash.
 
 ### 8. How do Groq and Ollama fit into the same loop?
 
-`run_agent()` always calls `chat_messages()` in `llm/client.py`. That file reads `LLM_PROVIDER` from `.env` and calls Groq or Ollama.
+`run_agent()` always calls `chat_messages()` in `llm/inference_engine.py`. `llm/model_factory.py` reads `LLM_PROVIDER` from `.env` and calls Groq or Ollama.
 
-The tools stay the same. `calculator`, `get_weather`, and `list_calendar_events` do not care which provider is used. Only `llm/client.py` knows how to talk to each one.
+The tools stay the same. `calculator`, `get_weather`, and `list_calendar_events` do not care which provider is used. Only the files in `llm/` know how to talk to each provider.
 
 ## Architect questions
 
@@ -397,7 +405,7 @@ If the tool request list is empty, the model answered with text. If the list has
 python scripts/try_model.py
 ```
 
-Files: `src/tool_calling_assistant/llm/client.py`, `src/tool_calling_assistant/config.py`
+Files: `src/tool_calling_assistant/llm/`, `src/tool_calling_assistant/prompts/system_prompt.txt`, `src/tool_calling_assistant/llm/`, `src/tool_calling_assistant/config.py`
 
 ### Step 3 — Check the inputs
 
@@ -407,7 +415,7 @@ The model can send bad inputs, such as a missing city or a date like `tomorrow`.
 python scripts/try_validate.py
 ```
 
-Files: the Pydantic models in each tool file, and `validate_tool_arguments()` in `tools/registry.py`
+Files: the Pydantic models in each tool file, and `validate_tool_arguments()` in `guardrails/arguments.py`
 
 ### Step 4 — Run the tool and send the result back
 
@@ -433,7 +441,7 @@ Some questions need more than one tool, so Step 4 sits inside a loop. The loop s
 python scripts/try_loop.py
 ```
 
-File: `src/tool_calling_assistant/agent/loop.py`
+File: `src/tool_calling_assistant/agents/loop.py`
 
 ### Step 6 — If a tool fails, tell the model clearly
 
@@ -443,7 +451,7 @@ Tools can fail because the inputs are bad, the lookup takes too long, or the cit
 python scripts/try_errors.py
 ```
 
-Files: `src/tool_calling_assistant/agent/errors.py` and the error handling in `agent/loop.py`
+Files: `src/tool_calling_assistant/guardrails/errors.py` and the error handling in `agents/loop.py`
 
 ### Step 7 — Add a chat screen
 
@@ -455,22 +463,28 @@ File: `src/tool_calling_assistant/ui/app.py`
 
 The chat now sends earlier turns into the loop, so a follow-up like `What time does it start?` can use the last answer. Each request writes to `logs/agent.jsonl`. If Groq or Ollama fails, the chat shows a short message. The detailed error stays in the log.
 
-Files: `src/tool_calling_assistant/ui/app.py`, `src/tool_calling_assistant/agent/loop.py`, `src/tool_calling_assistant/agent/logging_setup.py`, `src/tool_calling_assistant/agent/errors.py`
+Files: `src/tool_calling_assistant/ui/app.py`, `src/tool_calling_assistant/agents/loop.py`, `src/tool_calling_assistant/agents/logging_setup.py`, `src/tool_calling_assistant/guardrails/errors.py`
 
 ## What each file does
 
 | File | Job |
 |---|---|
 | `ui/app.py` | Chat screen. Sends the question and earlier turns, then shows the answer, tool used, and request id. |
-| `agent/loop.py` | Keeps recent chat history, asks the model, runs tools, writes logs, and repeats until a final answer. |
-| `llm/client.py` | Sends messages and tool schemas to Groq or Ollama, then reads text or a tool request. |
+| `agents/loop.py` | Keeps recent chat history, asks the model, runs tools, writes logs, and repeats until a final answer. |
+| `prompts/system_prompt.txt` | Holds `SYSTEM_PROMPT`, the instructions the model sees first. |
+| `llm/model_factory.py` | Picks Groq or Ollama from `LLM_PROVIDER`. |
+| `llm/groq_client.py` | Sends messages and tool schemas to Groq. |
+| `llm/local_llm.py` | Sends messages and tool schemas to local Ollama. |
+| `llm/inference_engine.py` | Asks the selected model, then reads text or a tool request. |
+| `llm/response_parser.py` | Turns the provider reply into `content` and `tool_calls`. |
 | `config.py` | Reads `.env`: provider, model, API key, max steps, timeouts. |
-| `tools/registry.py` | Holds the 3 tools, checks arguments with Pydantic, then runs the matching tool. |
+| `tools/registry.py` | Holds the 3 tools and runs the matching tool after guardrails accept the arguments. |
+| `guardrails/arguments.py` | Checks tool arguments with Pydantic before any tool runs. |
 | `tools/calculator.py` | Does the math in Python. |
 | `tools/weather.py` | Calls Open-Meteo for a city. |
 | `tools/calendar.py` | Reads `data/calendar.json`. |
-| `agent/errors.py` | Turns a tool failure into a clear message for the model, and a model failure into a short chat message. |
-| `agent/logging_setup.py` | Writes one JSON line per request event to `logs/agent.jsonl`. |
+| `guardrails/errors.py` | Turns a tool failure into a clear message for the model, and a model failure into a short chat message. |
+| `agents/logging_setup.py` | Writes one JSON line per request event to `logs/agent.jsonl`. |
 | `.env` | Local secrets and settings. Git ignores this file. |
 | `data/calendar.json` | The calendar events. |
 | `logs/agent.jsonl` | Request, tool, and error logs. Git ignores this file. |
@@ -482,11 +496,11 @@ Example: `What's the weather in Paris?`
 1. **`ui/app.py`**  
    You type the question. The UI calls `run_agent("What's the weather in Paris?", history=...)` and also sends the earlier turns.
 
-2. **`agent/loop.py`**  
+2. **`agents/loop.py`**  
    The loop loads settings from `config.py`, loads the 3 tool schemas from `tools/registry.py`, writes a start line to `logs/agent.jsonl`, and starts a conversation with the system prompt, earlier turns, and your question.
 
-3. **`llm/client.py`**  
-   The loop asks the model. `client.py` reads Groq/Ollama settings from `config.py` and sends the question plus the tool list. The model replies: please run `get_weather` with `city=Paris`.
+3. **`llm/inference_engine.py`**  
+   The loop asks the model. The engine uses `prompts/system_prompt.txt` and `llm/model_factory.py`, which reads Groq/Ollama settings from `config.py` and sends the question plus the tool list. `llm/response_parser.py` reads the reply: please run `get_weather` with `city=Paris`.
 
 4. **`tools/registry.py`**  
    The loop asks the registry to run that tool. The registry checks `Paris` with Pydantic, then calls the weather handler.
@@ -494,31 +508,32 @@ Example: `What's the weather in Paris?`
 5. **`tools/weather.py`**  
    This file calls Open-Meteo, gets the live weather, and returns a short sentence.
 
-6. **Back to `agent/loop.py`**  
-   The loop puts that weather sentence into the conversation and calls `llm/client.py` again.
+6. **Back to `agents/loop.py`**  
+   The loop puts that weather sentence into the conversation and calls `llm/inference_engine.py` again.
 
-7. **`llm/client.py` again**  
-   The model now has the real weather. It writes the final answer in normal language. `tool_calls` is empty, so the loop stops.
+7. **`llm/inference_engine.py` again**  
+   The model now has the real weather. It writes the final answer in normal language. `response_parser.py` sees that `tool_calls` is empty, so the loop stops.
 
 8. **Back to `ui/app.py`**  
    The loop writes the end of the request to `logs/agent.jsonl`. The UI shows the model's sentence, and under it: which tool ran, the arguments, the tool result, and the request id.
 
-If the city is fake, validation fails, or Open-Meteo times out, `agent/loop.py` catches the error and asks `agent/errors.py` for a clear message. That message goes back to `llm/client.py`. The model then explains the problem.
+If the city is fake, validation fails, or Open-Meteo times out, `agents/loop.py` catches the error and asks `guardrails/errors.py` for a clear message. That message goes back to `llm/inference_engine.py`. The model then explains the problem.
 
 If the model call itself fails, the chat shows a short message such as `The model request failed. Please try again.` The detailed error stays in the log.
 
-Math goes `registry.py` → `calculator.py`. Calendar goes `registry.py` → `calendar.py` → `data/calendar.json`. A greeting like `Hello!` never enters the tools folder. `client.py` returns text on the first model call, and `ui/app.py` shows "No tool was called."
+Math goes `registry.py` → `calculator.py`. Calendar goes `registry.py` → `calendar.py` → `data/calendar.json`. A greeting like `Hello!` never enters the tools folder. `inference_engine.py` returns text on the first model call, and `ui/app.py` shows "No tool was called."
 
 ## Project files
 
 ```text
+prompts/system_prompt.txt   SYSTEM_PROMPT
 src/tool_calling_assistant/
   config.py                 settings from .env
   tools/                    calculator, weather, calendar
-  llm/client.py             talk to Groq or Ollama
-  agent/loop.py             the 5-step loop
-  agent/errors.py           clear failure messages
-  agent/logging_setup.py    write logs/agent.jsonl
+  llm/                      Groq client, Ollama client, model factory, reply parser
+  agents/loop.py            the 5-step loop
+  guardrails/               argument checks and safe errors
+  agents/logging_setup.py   write logs/agent.jsonl
   ui/app.py                 Streamlit chat
 data/calendar.json          local calendar events
 logs/agent.jsonl            request and tool logs
@@ -528,4 +543,6 @@ scripts/try_validate.py     Step 3
 scripts/try_round_trip.py   Step 4
 scripts/try_loop.py         Step 5
 scripts/try_errors.py       Step 6
+tests/                      offline unit checks
+evals/                      live question checks
 ```

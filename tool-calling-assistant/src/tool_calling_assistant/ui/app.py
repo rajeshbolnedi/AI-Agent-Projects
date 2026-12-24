@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from tool_calling_assistant.agent.loop import run_agent
+from tool_calling_assistant.agents.loop import run_agent
 from tool_calling_assistant.config import get_settings
 
 st.set_page_config(page_title="Tool-Calling Assistant", page_icon="🛠️", layout="centered")

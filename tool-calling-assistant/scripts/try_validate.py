@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pydantic import ValidationError
 
-from tool_calling_assistant.tools.registry import (
+from tool_calling_assistant.guardrails.arguments import (
     format_validation_error,
     validate_tool_arguments,
 )

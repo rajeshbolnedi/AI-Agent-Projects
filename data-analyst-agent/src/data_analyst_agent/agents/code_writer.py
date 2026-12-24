@@ -15,30 +15,9 @@ from typing import Any
 from data_analyst_agent.data.load import source_kind
 from data_analyst_agent.data.schema import build_schema_text
 from data_analyst_agent.llm.client import ask_text
+from data_analyst_agent.prompts import load_prompt
 
-CODE_SYSTEM_PROMPT = """
-You write analysis code for a CSV file or a SQLite database.
-You receive a schema, not the full dataset.
-Return JSON only, with this shape:
-{"language": "sql" or "python", "code": "..."}
-
-SQL rules:
-- Use SELECT or WITH only.
-- Do not write, delete, or change the data.
-- For a CSV file, the table name is sales.
-- For a SQLite file, the table names are sales and products.
-
-Python rules:
-- pandas is already available as pd. Do not import anything.
-- Do not open files, delete files, write files, or use the network.
-- For a CSV file, the DataFrame is named df.
-- For a SQLite file, the DataFrames are named sales and products.
-- Assign the final answer to a variable named result.
-- result must be a DataFrame, Series, number, or short table.
-
-Write code that answers the question. Do not invent column names.
-If a previous attempt failed, use the error message to fix the code.
-""".strip()
+CODE_SYSTEM_PROMPT = load_prompt("code_prompt.txt")
 
 
 class CodeWriteError(Exception):
