@@ -1,8 +1,8 @@
 # Supervisor Multi-Agent Workflow
 
-Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 builds that graph. Later stages add Groq routing, checkpoints, retries, and the rest of the project card.
+Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 built that graph. Stage 2 lets Groq make the routing decision.
 
-This project uses LangGraph and Pydantic. Stage 1 routes with keywords and local JSON files. Groq starts in Stage 2.
+This project uses LangGraph, Pydantic, and Groq. Specialists still look up local JSON files. Postgres checkpoints, retries, and the rest of the project card come later.
 
 ## System flow
 
@@ -11,18 +11,19 @@ flowchart LR
     A[1. scripts/try_graph.py sends one customer request] --> B[2. run_request starts the compiled graph]
     B --> C[3. START enters the supervisor]
     C --> D{4. Did a specialist already answer?}
-    D -->|No| E[5. Supervisor matches keywords and writes next_agent]
-    E --> F{6. Which specialist?}
-    F -->|billing| G[7. Billing looks up data/billing.json]
-    F -->|technical| H[7. Technical looks up data/technical.json]
-    F -->|sales| I[7. Sales looks up data/sales.json]
-    G --> J[8. Specialist appends its result and returns to the supervisor]
-    H --> J
-    I --> J
-    J --> C
-    D -->|Yes| K[9. Supervisor writes FINISH and copies the specialist summary]
-    K --> L[10. route_next maps FINISH to END]
-    L --> M[11. Script prints path, route reason, and answer]
+    D -->|No| E[5. Supervisor loads route_prompt.txt and asks Groq]
+    E --> F[6. Parse the reply into RouteDecision]
+    F --> G{7. Which specialist?}
+    G -->|billing| H[8. Billing looks up data/billing.json]
+    G -->|technical| I[8. Technical looks up data/technical.json]
+    G -->|sales| J[8. Sales looks up data/sales.json]
+    H --> K[9. Specialist appends its result and returns to the supervisor]
+    I --> K
+    J --> K
+    K --> C
+    D -->|Yes| L[10. Supervisor writes FINISH and copies the specialist summary]
+    L --> M[11. route_next maps FINISH to END]
+    M --> N[12. Script prints path, route reason, and answer]
 ```
 
 ## Implementation flow
@@ -33,7 +34,7 @@ flowchart LR
     S2 --> S3[3. Add a keyword supervisor that writes RouteDecision]
     S3 --> S4[4. Wire START, specialists, and FINISH in LangGraph]
     S4 --> S5[5. Run three sample requests and print the path]
-    S5 --> S6[6. Later: Groq structured routing]
+    S5 --> S6[6. Ask Groq for a structured RouteDecision]
     S6 --> S7[7. Later: checkpoints, retries, caps, API, and evals]
 ```
 
@@ -44,34 +45,46 @@ flowchart LR
     TRY[scripts/try_graph.py] -->|1. request and customer_id| RUN[agents/graph.py run_request]
     RUN -->|2. empty path and results| GRAPH[compiled StateGraph]
     GRAPH -->|3. START| SUP[agents/supervisor.py]
-    SUP -->|4. next_agent and route_reason| ROUTE[agents/graph.py route_next]
-    ROUTE -->|5. billing| BILL[agents/billing.py]
-    ROUTE -->|5. technical| TECH[agents/technical.py]
-    ROUTE -->|5. sales| SALES[agents/sales.py]
+    SUP -->|4. load routing rules| PROMPT[prompts/route_prompt.txt]
+    PROMPT --> SUP
+    SUP -->|5. load settings| CFG[config.py]
+    CFG --> ENV[.env or env]
+    ENV --> CFG
+    CFG --> SUP
+    SUP -->|6. system prompt and request| LLM[llm/client.py]
+    LLM --> GROQ[Groq]
+    GROQ -->|7. JSON next_agent and reason| LLM
+    LLM --> SUP
+    SUP -->|8. RouteDecision| ROUTE[agents/graph.py route_next]
+    ROUTE -->|9. billing| BILL[agents/billing.py]
+    ROUTE -->|9. technical| TECH[agents/technical.py]
+    ROUTE -->|9. sales| SALES[agents/sales.py]
     BILL --> BDATA[data/billing.json]
     TECH --> TDATA[data/technical.json]
     SALES --> SDATA[data/sales.json]
     BDATA --> BILL
     TDATA --> TECH
     SDATA --> SALES
-    BILL -->|6. SpecialistResult| GRAPH
-    TECH -->|6. SpecialistResult| GRAPH
-    SALES -->|6. SpecialistResult| GRAPH
-    GRAPH -->|7. second supervisor visit| SUP
-    SUP -->|8. FINISH and answer| ROUTE
-    ROUTE -->|9. END| RUN
-    RUN -->|10. path, reason, answer| TRY
+    BILL -->|10. SpecialistResult| GRAPH
+    TECH -->|10. SpecialistResult| GRAPH
+    SALES -->|10. SpecialistResult| GRAPH
+    GRAPH -->|11. second supervisor visit| SUP
+    SUP -->|12. FINISH and answer| ROUTE
+    ROUTE -->|13. END| RUN
+    RUN -->|14. path, reason, answer| TRY
 ```
 
 ## Design patterns
 
-This project uses a small set of patterns. Each one has a job in the Stage 1 code.
+This project uses a small set of patterns. Each one has a job in the current code.
 
 ```mermaid
 flowchart LR
     TRY[try_graph.py] --> FACADE[Facade: run_request]
     FACADE --> GRAPH[StateGraph loop]
     GRAPH --> SUP[Supervisor router]
+    SUP --> PROMPT[Routing prompt]
+    SUP --> LLM[Groq client]
     SUP --> BILL[Billing lookup]
     SUP --> TECH[Technical lookup]
     SUP --> SALES[Sales lookup]
@@ -89,13 +102,17 @@ flowchart LR
 
 Every node reads `WorkflowState` and returns only the fields it changes. LangGraph merges those updates. `path` records the node names in order.
 
-### 3. Conditional routing
+### 3. Structured routing
+
+On the first visit, `choose_specialist()` asks Groq for JSON. `parse_route_decision()` turns that text into `RouteDecision`. `AgentName` allows only `billing`, `technical`, `sales`, or `FINISH`.
+
+### 4. Conditional routing
 
 `route_next()` reads `next_agent`. The map sends `billing`, `technical`, and `sales` to those nodes. It sends `FINISH` to `END`.
 
-### 4. Role cards
+### 5. Role cards
 
-`roles.py` names each agent's role, goal, tools, and output shape. Stage 1 prints those cards in `scripts/try_graph.py`.
+`roles.py` names each agent's role, goal, tools, and output shape. `scripts/try_graph.py` prints those cards before the three sample runs.
 
 ## Simple questions
 
@@ -109,9 +126,9 @@ A billing request goes to billing. A login request goes to technical. A plan pri
 
 The first visit chooses the specialist. The specialist writes a result and returns to the supervisor. The second visit sees that result, copies the summary into `answer`, and writes `FINISH`.
 
-### 3. Why does Stage 1 use keywords?
+### 3. How does Stage 2 choose the specialist?
 
-Stage 1 proves the graph loop. `choose_specialist()` looks for words such as `invoice`, `login`, and `plan`. Stage 2 will replace those keywords with a structured Groq decision.
+`choose_specialist()` loads `prompts/route_prompt.txt` and sends the customer request to Groq. The model must return JSON with `next_agent` and `reason`. Pydantic checks that `next_agent` is an allowed name.
 
 ### 4. What does each specialist read?
 
@@ -121,26 +138,41 @@ Billing reads `data/billing.json`. Technical reads `data/technical.json`. Sales 
 
 The conditional map uses the key `"FINISH"`. Returning `END` would miss that key. The map turns `"FINISH"` into LangGraph's `END`.
 
-## Run the Stage 1 check
+### 6. Why is `llm/client.py` separate from the supervisor?
+
+The client only talks to Groq and returns text. The supervisor owns the routing rules, the JSON parse, and the `RouteDecision`. That split keeps the model call reusable for later stages.
+
+## Run the Stage 2 checks
 
 ```powershell
 cd "c:\AI Agents\supervisor-workflow"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+copy .env.example .env
+```
+
+Put `GROQ_API_KEY` in `.env`. Git ignores `.env` and the local `env` file.
+
+```powershell
 $env:PYTHONPATH = "src"
+python scripts/try_route.py
 python scripts/try_graph.py
 ```
 
-Stage 1 needs no API key. Keep Groq settings in the local `env` file for Stage 2, and leave that file out of git.
+`try_route.py` should print:
 
-You should see three paths:
+- invoice request → `billing`
+- login request → `technical`
+- plan price request → `sales`
+
+`try_graph.py` should print three paths:
 
 - `supervisor -> billing -> supervisor`
 - `supervisor -> technical -> supervisor`
 - `supervisor -> sales -> supervisor`
 
-Each run ends with `FINISH`.
+Each graph run ends with `FINISH`. The route reason now comes from Groq.
 
 ## How it was built
 
@@ -149,31 +181,37 @@ Each run ends with `FINISH`.
 3. Add a keyword supervisor that writes `next_agent` and `route_reason`.
 4. Wire the LangGraph loop: START, supervisor, specialist, supervisor, FINISH.
 5. Run three sample requests and print the path, route reason, and answer.
+6. Replace keyword routing with a Groq `RouteDecision`, and add `prompts/`, `llm/`, and config.
 
 Later stages, still open:
 
-1. Let the supervisor pick the next agent with a structured Groq routing decision.
-2. Save graph checkpoints in Postgres.
-3. Add retries, backoff, fallback, and idempotency.
-4. Resume after a crash, and cap steps and cost.
-5. Add human approval, graph visualization, a 30-request routing eval, FastAPI, and Redis.
+1. Save graph checkpoints in Postgres.
+2. Add retries, backoff, fallback, and idempotency.
+3. Resume after a crash, and cap steps and cost.
+4. Add human approval, graph visualization, a 30-request routing eval, FastAPI, and Redis.
 
 ## What each file does
 
 | File | Job |
 |---|---|
-| `scripts/try_graph.py` | Prints the role cards, then runs three sample requests. |
+| `scripts/try_route.py` | Asks Groq to route the three sample requests. |
+| `scripts/try_graph.py` | Prints the role cards, then runs three sample requests through the graph. |
 | `src/supervisor_workflow/agents/graph.py` | Builds the graph, routes from `next_agent`, and runs one request. |
-| `src/supervisor_workflow/agents/supervisor.py` | Chooses a specialist with keywords, or finishes after a result. |
+| `src/supervisor_workflow/agents/supervisor.py` | Asks Groq for a `RouteDecision`, or finishes after a specialist result. |
 | `src/supervisor_workflow/agents/billing.py` | Looks up the invoice in `data/billing.json`. |
 | `src/supervisor_workflow/agents/technical.py` | Looks up the issue in `data/technical.json`. |
 | `src/supervisor_workflow/agents/sales.py` | Looks up the plan in `data/sales.json`. |
+| `src/supervisor_workflow/llm/client.py` | Sends one prompt to Groq and returns the reply text. |
+| `src/supervisor_workflow/config.py` | Reads Groq settings from `.env` or `env`. |
+| `src/supervisor_workflow/prompts.py` | Loads prompt text from `prompts/`. |
+| `prompts/route_prompt.txt` | Tells the supervisor how to choose the next specialist. |
 | `src/supervisor_workflow/state.py` | Shared `WorkflowState` fields. |
 | `src/supervisor_workflow/schemas.py` | `CustomerRequest`, `RouteDecision`, and `SpecialistResult`. |
 | `src/supervisor_workflow/roles.py` | Role cards for the supervisor and three specialists. |
 | `data/billing.json` | Invoice `INV-1042`, charged twice. |
 | `data/technical.json` | Known login-loop issue. |
 | `data/sales.json` | Team plan price and seats. |
+| `.env.example` | Placeholder Groq settings. Copy this to `.env`. |
 
 ## One request, file by file
 
@@ -186,37 +224,49 @@ Example: `I was charged twice on my invoice.`
    `run_request()` builds the graph and starts with an empty `path` and empty `specialist_results`.
 
 3. **`agents/supervisor.py`**  
-   The first visit appends `supervisor` to `path`. `choose_specialist()` sees `charged` and `invoice`, then writes `next_agent="billing"`.
+   The first visit appends `supervisor` to `path`. `choose_specialist()` loads the routing prompt and the customer request.
 
-4. **`agents/graph.py`**  
+4. **`config.py` and `llm/client.py`**  
+   Config reads the Groq key and model. The client sends the prompt to Groq and returns the reply text.
+
+5. **`agents/supervisor.py`**  
+   `parse_route_decision()` reads the JSON and writes `next_agent="billing"` plus the model reason.
+
+6. **`agents/graph.py`**  
    `route_next()` reads `billing`. The map sends the run to the billing node.
 
-5. **`agents/billing.py`**  
+7. **`agents/billing.py`**  
    Billing loads `data/billing.json` for `C-100`, writes the invoice summary, and appends `billing` to `path`.
 
-6. **`agents/supervisor.py`**  
+8. **`agents/supervisor.py`**  
    The second visit sees the billing result. It copies the summary into `answer` and writes `next_agent="FINISH"`.
 
-7. **`agents/graph.py`**  
+9. **`agents/graph.py`**  
    `route_next()` returns `FINISH`. The map sends the run to `END`.
 
-8. **Back to `scripts/try_graph.py`**  
-   The script prints `supervisor -> billing -> supervisor`, the route reason, and the invoice answer.
+10. **Back to `scripts/try_graph.py`**  
+    The script prints `supervisor -> billing -> supervisor`, the route reason, and the invoice answer.
 
 ## Project files
 
 ```text
+.env.example                              placeholder Groq settings
+prompts/route_prompt.txt                  Stage 2 routing rules
 data/billing.json                         invoice lookup for C-100
 data/technical.json                       login-loop lookup for C-100
 data/sales.json                           Team plan lookup for C-100
 src/supervisor_workflow/
-  roles.py                                Stage 1 role cards
+  config.py                               Groq settings from .env or env
+  prompts.py                              load prompt files
+  roles.py                                team role cards
   schemas.py                              request, route, and specialist shapes
   state.py                                shared graph state
-  agents/supervisor.py                    keyword router and finish step
+  llm/client.py                           Groq chat call
+  agents/supervisor.py                    Groq router and finish step
   agents/billing.py                       invoice lookup node
   agents/technical.py                     issue lookup node
   agents/sales.py                         plan lookup node
   agents/graph.py                         LangGraph loop and run_request()
-scripts/try_graph.py                      Stage 1 check
+scripts/try_route.py                      Stage 2 routing check
+scripts/try_graph.py                      Stage 2 graph check
 ```

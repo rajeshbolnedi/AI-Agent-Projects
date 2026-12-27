@@ -1,18 +1,17 @@
-"""Stage 1 supervisor.
+"""Stage 2 supervisor.
 
-This stub picks a specialist with keywords.
-Stage 2 will replace the keywords with a structured model decision.
+The first visit asks Groq for a structured RouteDecision.
+The second visit finishes after a specialist has answered.
 """
 
 from __future__ import annotations
 
+import json
+
+from supervisor_workflow.llm.client import ask_text
+from supervisor_workflow.prompts import load_prompt
 from supervisor_workflow.schemas import RouteDecision
 from supervisor_workflow.state import WorkflowState
-
-# Stage 1 routing words. The first matching group wins.
-BILLING_WORDS = ("invoice", "charge", "charged", "refund", "bill", "payment")
-TECHNICAL_WORDS = ("login", "password", "error", "bug", "crash", "broken")
-SALES_WORDS = ("price", "plan", "upgrade", "demo", "seat", "cost")
 
 
 def supervisor_node(state: WorkflowState) -> dict:
@@ -35,7 +34,7 @@ def supervisor_node(state: WorkflowState) -> dict:
             "answer": last.get("summary", ""),
         }
 
-    # First visit: choose a specialist and let the graph route there.
+    # First visit: ask the model, then let the graph route from next_agent.
     decision = choose_specialist(state.get("request", ""))
     return {
         "path": path,
@@ -45,11 +44,22 @@ def supervisor_node(state: WorkflowState) -> dict:
 
 
 def choose_specialist(request: str) -> RouteDecision:
-    text = request.lower()
-    if any(word in text for word in BILLING_WORDS):
-        return RouteDecision(next_agent="billing", reason="The request talks about a charge or invoice.")
-    if any(word in text for word in TECHNICAL_WORDS):
-        return RouteDecision(next_agent="technical", reason="The request talks about a product problem.")
-    if any(word in text for word in SALES_WORDS):
-        return RouteDecision(next_agent="sales", reason="The request talks about a plan or price.")
-    return RouteDecision(next_agent="technical", reason="No keyword matched, so technical takes the request.")
+    system_prompt = load_prompt("route_prompt.txt")
+    raw = ask_text(system_prompt, request)
+    return parse_route_decision(raw)
+
+
+def parse_route_decision(text: str) -> RouteDecision:
+    # Keep the JSON object even if the model wraps it in extra text.
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        raise ValueError(f"Supervisor reply is not JSON: {text}")
+
+    data = json.loads(text[start : end + 1])
+    decision = RouteDecision.model_validate(data)
+    if decision.next_agent == "FINISH":
+        raise ValueError("The first supervisor visit must choose a specialist.")
+    if not decision.reason.strip():
+        raise ValueError("RouteDecision.reason must not be empty.")
+    return decision

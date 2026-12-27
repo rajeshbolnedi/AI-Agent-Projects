@@ -1,7 +1,7 @@
 """Role cards for the supervisor and the three specialists.
 
-Stage 1 defines who does what.
-Later stages will call these agents for real.
+Stage 2 uses these cards as the team contract.
+The supervisor now asks Groq to choose the next specialist.
 """
 
 from __future__ import annotations

@@ -1,7 +1,6 @@
 """Shapes passed between the supervisor and the specialists.
 
-Stage 1 names the request, the routing choice, and each specialist result.
-Stage 2 will parse a real model reply into RouteDecision.
+Stage 2 parses the Groq routing reply into RouteDecision.
 """
 
 from __future__ import annotations

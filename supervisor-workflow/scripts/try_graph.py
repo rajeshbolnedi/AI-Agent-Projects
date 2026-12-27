@@ -1,4 +1,4 @@
-"""Stage 1 check: run three requests through the supervisor graph."""
+"""Stage 2 check: run three requests through the supervisor graph."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ REQUESTS = [
 
 
 def main() -> None:
-    print("=== Stage 1: supervisor graph ===\n")
+    print("=== Stage 2: supervisor graph with Groq routing ===\n")
     for agent in TEAM:
         print(agent.name.upper())
         print(f"  role: {agent.role}")

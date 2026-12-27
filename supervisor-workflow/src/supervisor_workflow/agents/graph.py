@@ -1,7 +1,8 @@
-"""Build the Stage 1 graph.
+"""Build the supervisor graph.
 
 START goes to the supervisor.
 The supervisor chooses billing, technical, sales, or FINISH.
+Stage 2 asks Groq for that choice.
 Each specialist returns to the supervisor.
 """
 
