@@ -15,3 +15,7 @@ Learning rebuild in [`research-agent/`](research-agent/). All 7 steps are done: 
 ## Project 03 — Data Analyst Agent
 
 Learning rebuild in [`data-analyst-agent/`](data-analyst-agent/). All 7 steps are done: profile CSV or SQLite data, send the schema to Groq, run model-written code with a time limit, retry failures, add a chart and 3-line summary, block unsafe operations, and show the code that ran in a Streamlit UI. Design patterns: facade, adapter, schema projection, safety guard, worker sandbox, retry with error feedback, and result-table chart.
+
+## Project 04 — Supervisor Multi-Agent Workflow
+
+Learning rebuild in [`supervisor-workflow/`](supervisor-workflow/). Stage 1 is done: a LangGraph supervisor sends one support request to billing, technical, or sales, then finishes with that specialist's answer. The supervisor currently routes with keywords. Later stages add Groq structured routing, checkpoints, retries, and the rest of the project card.
