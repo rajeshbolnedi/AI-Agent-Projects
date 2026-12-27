@@ -1,0 +1,7 @@
+{
+  "C-100": {
+    "issue_id": "ISS-88",
+    "symptom": "login loop",
+    "note": "Clear cookies, then sign in again. The login loop is a known issue."
+  }
+}

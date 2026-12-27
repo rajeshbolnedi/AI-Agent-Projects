@@ -1,0 +1,8 @@
+{
+  "C-100": {
+    "invoice_id": "INV-1042",
+    "amount": "49.00",
+    "status": "charged_twice",
+    "note": "Invoice INV-1042 was charged twice on 2026-12-20."
+  }
+}
