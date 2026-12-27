@@ -1,4 +1,4 @@
-"""Settings for the Stage 2 Groq routing call."""
+"""Settings for Groq routing and Postgres checkpoints."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ class Settings:
     groq_base_url: str
     groq_model: str
     groq_timeout_seconds: int
+    database_url: str
 
 
 def get_settings() -> Settings:
@@ -35,4 +36,5 @@ def get_settings() -> Settings:
         groq_base_url=os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
         groq_model=os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
         groq_timeout_seconds=int(os.getenv("GROQ_TIMEOUT_SECONDS", "30")),
+        database_url=(os.getenv("DATABASE_URL") or "").strip(),
     )

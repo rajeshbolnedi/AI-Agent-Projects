@@ -1,4 +1,4 @@
-"""Stage 2 check: run three requests through the supervisor graph."""
+"""Stage 3 check: run three requests through the checkpointed supervisor graph."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ REQUESTS = [
 
 
 def main() -> None:
-    print("=== Stage 2: supervisor graph with Groq routing ===\n")
+    print("=== Stage 3: supervisor graph with Postgres checkpoints ===\n")
     for agent in TEAM:
         print(agent.name.upper())
         print(f"  role: {agent.role}")

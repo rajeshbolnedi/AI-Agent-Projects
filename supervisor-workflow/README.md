@@ -1,8 +1,8 @@
 # Supervisor Multi-Agent Workflow
 
-Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 built that graph. Stage 2 lets Groq make the routing decision.
+Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 built that graph. Stage 2 lets Groq make the routing decision. Stage 3 saves a Postgres checkpoint after each node.
 
-This project uses LangGraph, Pydantic, and Groq. Specialists still look up local JSON files. Postgres checkpoints, retries, and the rest of the project card come later.
+This project uses LangGraph, Pydantic, Groq, and Postgres. Specialists still look up local JSON files. Crash resume, retries, and the rest of the project card come later.
 
 ## System flow
 
@@ -23,7 +23,8 @@ flowchart LR
     K --> C
     D -->|Yes| L[10. Supervisor writes FINISH and copies the specialist summary]
     L --> M[11. route_next maps FINISH to END]
-    M --> N[12. Script prints path, route reason, and answer]
+    M --> N[12. Postgres keeps the last checkpoint for this thread_id]
+    N --> O[13. Script prints path, route reason, answer, and saved state]
 ```
 
 ## Implementation flow
@@ -35,7 +36,8 @@ flowchart LR
     S3 --> S4[4. Wire START, specialists, and FINISH in LangGraph]
     S4 --> S5[5. Run three sample requests and print the path]
     S5 --> S6[6. Ask Groq for a structured RouteDecision]
-    S6 --> S7[7. Later: checkpoints, retries, caps, API, and evals]
+    S6 --> S7[7. Save Postgres checkpoints after each node]
+    S7 --> S8[8. Later: resume, retries, caps, API, and evals]
 ```
 
 ## File flow
@@ -72,6 +74,9 @@ flowchart LR
     SUP -->|12. FINISH and answer| ROUTE
     ROUTE -->|13. END| RUN
     RUN -->|14. path, reason, answer| TRY
+    GRAPH -->|15. save checkpoint| PG[(Postgres)]
+    TRY -->|16. load_checkpoint thread_id| PG
+    PG -->|17. saved path and answer| TRY
 ```
 
 ## Design patterns
@@ -142,7 +147,11 @@ The conditional map uses the key `"FINISH"`. Returning `END` would miss that key
 
 The client only talks to Groq and returns text. The supervisor owns the routing rules, the JSON parse, and the `RouteDecision`. That split keeps the model call reusable for later stages.
 
-## Run the Stage 2 checks
+### 7. Why does Stage 3 save checkpoints?
+
+`run_request()` opens `PostgresSaver` and compiles the graph with that checkpointer. LangGraph writes the state after each node under `thread_id`. `load_checkpoint()` reads the latest saved state for that id. Stage 4 will use the same rows to resume after a crash.
+
+## Run the Stage 3 checks
 
 ```powershell
 cd "c:\AI Agents\supervisor-workflow"
@@ -152,12 +161,13 @@ pip install -r requirements.txt
 copy .env.example .env
 ```
 
-Put `GROQ_API_KEY` in `.env`. Git ignores `.env` and the local `env` file.
+Put `GROQ_API_KEY` and `DATABASE_URL` in `.env`. Git ignores `.env` and the local `env` file. Postgres must be running, with a database named `supervisor_workflow`.
 
 ```powershell
 $env:PYTHONPATH = "src"
 python scripts/try_route.py
 python scripts/try_graph.py
+python scripts/try_checkpoint.py
 ```
 
 `try_route.py` should print:
@@ -174,6 +184,8 @@ python scripts/try_graph.py
 
 Each graph run ends with `FINISH`. The route reason now comes from Groq.
 
+`try_checkpoint.py` should print a live path and a saved path that match, plus `SAVED NEXT: FINISH`.
+
 ## How it was built
 
 1. Define each agent's role, the Pydantic shapes, and the shared graph state.
@@ -182,12 +194,13 @@ Each graph run ends with `FINISH`. The route reason now comes from Groq.
 4. Wire the LangGraph loop: START, supervisor, specialist, supervisor, FINISH.
 5. Run three sample requests and print the path, route reason, and answer.
 6. Replace keyword routing with a Groq `RouteDecision`, and add `prompts/`, `llm/`, and config.
+7. Save a Postgres checkpoint after each node, then read that saved state back.
 
 Later stages, still open:
 
-1. Save graph checkpoints in Postgres.
+1. Resume a crashed run from the last checkpoint.
 2. Add retries, backoff, fallback, and idempotency.
-3. Resume after a crash, and cap steps and cost.
+3. Cap steps and cost.
 4. Add human approval, graph visualization, a 30-request routing eval, FastAPI, and Redis.
 
 ## What each file does
@@ -196,13 +209,15 @@ Later stages, still open:
 |---|---|
 | `scripts/try_route.py` | Asks Groq to route the three sample requests. |
 | `scripts/try_graph.py` | Prints the role cards, then runs three sample requests through the graph. |
-| `src/supervisor_workflow/agents/graph.py` | Builds the graph, routes from `next_agent`, and runs one request. |
+| `scripts/try_checkpoint.py` | Runs one request and reads the saved Postgres checkpoint. |
+| `src/supervisor_workflow/agents/graph.py` | Builds the graph, routes from `next_agent`, saves checkpoints, and runs one request. |
+| `src/supervisor_workflow/checkpoints.py` | Opens PostgresSaver and creates the checkpoint tables. |
 | `src/supervisor_workflow/agents/supervisor.py` | Asks Groq for a `RouteDecision`, or finishes after a specialist result. |
 | `src/supervisor_workflow/agents/billing.py` | Looks up the invoice in `data/billing.json`. |
 | `src/supervisor_workflow/agents/technical.py` | Looks up the issue in `data/technical.json`. |
 | `src/supervisor_workflow/agents/sales.py` | Looks up the plan in `data/sales.json`. |
 | `src/supervisor_workflow/llm/client.py` | Sends one prompt to Groq and returns the reply text. |
-| `src/supervisor_workflow/config.py` | Reads Groq settings from `.env` or `env`. |
+| `src/supervisor_workflow/config.py` | Reads Groq and Postgres settings from `.env` or `env`. |
 | `src/supervisor_workflow/prompts.py` | Loads prompt text from `prompts/`. |
 | `prompts/route_prompt.txt` | Tells the supervisor how to choose the next specialist. |
 | `src/supervisor_workflow/state.py` | Shared `WorkflowState` fields. |
@@ -211,7 +226,7 @@ Later stages, still open:
 | `data/billing.json` | Invoice `INV-1042`, charged twice. |
 | `data/technical.json` | Known login-loop issue. |
 | `data/sales.json` | Team plan price and seats. |
-| `.env.example` | Placeholder Groq settings. Copy this to `.env`. |
+| `.env.example` | Placeholder Groq and Postgres settings. Copy this to `.env`. |
 
 ## One request, file by file
 
@@ -250,13 +265,14 @@ Example: `I was charged twice on my invoice.`
 ## Project files
 
 ```text
-.env.example                              placeholder Groq settings
+.env.example                              placeholder Groq and Postgres settings
 prompts/route_prompt.txt                  Stage 2 routing rules
 data/billing.json                         invoice lookup for C-100
 data/technical.json                       login-loop lookup for C-100
 data/sales.json                           Team plan lookup for C-100
 src/supervisor_workflow/
-  config.py                               Groq settings from .env or env
+  config.py                               Groq and Postgres settings
+  checkpoints.py                          PostgresSaver setup
   prompts.py                              load prompt files
   roles.py                                team role cards
   schemas.py                              request, route, and specialist shapes
@@ -266,7 +282,8 @@ src/supervisor_workflow/
   agents/billing.py                       invoice lookup node
   agents/technical.py                     issue lookup node
   agents/sales.py                         plan lookup node
-  agents/graph.py                         LangGraph loop and run_request()
+  agents/graph.py                         LangGraph loop, checkpoints, and run_request()
 scripts/try_route.py                      Stage 2 routing check
 scripts/try_graph.py                      Stage 2 graph check
+scripts/try_checkpoint.py                 Stage 3 checkpoint check
 ```

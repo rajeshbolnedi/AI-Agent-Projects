@@ -18,4 +18,4 @@ Learning rebuild in [`data-analyst-agent/`](data-analyst-agent/). All 7 steps ar
 
 ## Project 04 — Supervisor Multi-Agent Workflow
 
-Learning rebuild in [`supervisor-workflow/`](supervisor-workflow/). Stage 2 is done: a LangGraph supervisor asks Groq for a structured routing decision, sends one support request to billing, technical, or sales, then finishes with that specialist's answer. Later stages add checkpoints, retries, and the rest of the project card.
+Learning rebuild in [`supervisor-workflow/`](supervisor-workflow/). Stage 3 is done: a LangGraph supervisor asks Groq for a structured routing decision, sends one support request to billing, technical, or sales, and saves a Postgres checkpoint after each node. Later stages add crash resume, retries, and the rest of the project card.
