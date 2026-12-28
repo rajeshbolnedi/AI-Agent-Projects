@@ -158,15 +158,16 @@ sequenceDiagram
 `GET /runs/{thread_id}` reads Redis first. Postgres stays the checkpoint source of truth.
 
 ```mermaid
-flowchart TD
+flowchart LR
     GET[GET /runs/thread_id] --> READ[api/runs.py read_run]
     READ --> CACHE{Redis has this thread_id?}
-    CACHE -->|hit| HIT[Return the cached view with source redis]
-    CACHE -->|miss| PG[Load the Postgres checkpoint]
+    CACHE -->|hit| HIT[Return cached view, source redis]
+    CACHE -->|miss| PG[Load Postgres checkpoint]
     PG -->|missing| NF[404 Run not found]
-    PG -->|found| VIEW[Build the public view with source postgres]
-    VIEW --> WRITE[Write Redis with the TTL]
+    PG -->|found| VIEW[Build public view, source postgres]
+    VIEW --> WRITE[Write Redis with TTL]
     WRITE --> RET[Return the view]
+    HIT --> RET
 ```
 
 A start or approval call writes Redis after the graph returns. A later read can use that short-lived view. If Redis is empty, the read rebuilds the view from Postgres and writes Redis again.
@@ -274,6 +275,97 @@ Billing is the sensitive step. After the supervisor chooses billing, the graph g
 ### 13. How does Stage 9 serve and cache a run?
 
 `api/app.py` exposes the routes. `api/runs.py` starts one request. A billing request returns `waiting_for_approval`. `POST /runs/{thread_id}/approval` sends yes or no. `GET /runs/{thread_id}` reads Redis first. If Redis is empty, it loads the Postgres checkpoint and writes the view back to Redis. The cache-aside diagram above shows that read path.
+
+## Interview questions
+
+These questions follow the technologies in this project. The answers point at the code that already runs here.
+
+### LangGraph
+
+**What is LangGraph, and why use it here?**  
+LangGraph runs an agent workflow as a graph of nodes and edges. This project uses it because the supervisor must loop: choose a specialist, let that node run, then come back and finish. A single prompt cannot express that loop, the pause, or the resume.
+
+**What is the difference between a node and an edge?**  
+A node is one step of work, such as `supervisor` or `billing`. An edge says which node runs next. A normal edge always goes to the same next node. A conditional edge reads state and picks the next node.
+
+**What does `StateGraph` hold?**  
+`StateGraph(WorkflowState)` is the graph builder. This project adds the supervisor, approval, and three specialist nodes, then compiles the graph. `compile()` checks the edges. After that, `invoke()` runs the graph.
+
+**Why does the graph start at `START` and end at `END`?**  
+`START` is LangGraph's entry point. This graph sends `START` to `supervisor`. `END` is the stop point. `route_next()` returns the map key `"FINISH"`, and the map turns that key into `END`.
+
+**How does shared state work?**  
+Every node receives `WorkflowState` and returns only the fields it changes. LangGraph merges that update into the next snapshot. `path` records the node names in order. `specialist_results` keeps each specialist answer.
+
+**Why use a supervisor loop instead of one model call?**  
+The supervisor owns routing. Each specialist owns one lookup. The graph can pause, retry, cap, or resume between those steps. One model call would mix routing, lookup, and the final answer in a single reply.
+
+**Does LangGraph require tool calling?**  
+No. LangGraph can run a tool-calling agent, and it can also run fixed nodes. This project uses fixed nodes. The supervisor asks Groq for routing JSON. The specialists read local JSON files in Python.
+
+### Checkpoints
+
+**What is a checkpoint?**  
+A checkpoint is the saved graph state after a node. This project saves `WorkflowState` so a later call can read the same run instead of starting over.
+
+**Why save checkpoints in Postgres?**  
+Postgres keeps the run after the process stops. `PostgresSaver` writes the checkpoint tables. `setup()` creates those tables the first time. Memory would lose the run when the API restarts.
+
+**What is `thread_id`?**  
+`thread_id` is the id of one run. LangGraph stores checkpoints under `configurable.thread_id`. A new request gets a new id. Resume and `GET /runs/{thread_id}` reuse the same id.
+
+**What is the difference between `interrupt_after` and `interrupt()`?**  
+`interrupt_after=["billing"]` stops the run after that node finishes. Stage 4 uses that to prove resume. `interrupt()` pauses inside the approval node and waits for a human answer. Stage 7 uses that before billing.
+
+**How does resume work?**  
+`resume_request()` opens the same `thread_id` and calls `invoke(None, config)` when the run was only paused after a node. `None` means continue from the checkpoint. It does not send the original request again. For approval, it calls `invoke(Command(resume=approval), config)`.
+
+**What happens if you resume a finished run?**  
+`resume_request()` reads the checkpoint. If `snapshot.next` is empty, the run already finished, so it returns the saved state and does not run another node.
+
+### Structured routing and Pydantic
+
+**Why parse the model reply into `RouteDecision`?**  
+Free text is hard to route on. `parse_route_decision()` reads the JSON and `RouteDecision` checks the shape. `AgentName` allows only `billing`, `technical`, `sales`, or `FINISH`.
+
+**What happens if Groq returns an invalid route?**  
+The supervisor retries the model call. If routing still fails, or the JSON is invalid, it falls back to technical and writes that reason.
+
+**Why keep `llm/client.py` separate from the supervisor?**  
+The client only calls Groq and returns text plus token counts. The supervisor owns the prompt, the JSON parse, and the routing decision.
+
+### Human approval
+
+**Why pause only for billing?**  
+Billing is the sensitive lookup in this rebuild. After the supervisor chooses billing, `route_next()` sends the run to approval first. Technical and sales go straight to those nodes.
+
+**How does the API show a paused run?**  
+`POST /runs` returns `waiting_for_approval` when the next node is approval. `POST /runs/{thread_id}/approval` sends yes or no. Yes continues to billing. No stops with `Stopped: billing was not approved.`
+
+### Retry, fallback, and caps
+
+**How does retry with backoff work?**  
+`call_with_retry()` tries a failed Groq call or specialist lookup up to `MAX_RETRIES`. After each failure it waits, then doubles the wait. If every try fails, the error is raised to the caller.
+
+**Why write each specialist result once?**  
+A retry or resume can enter the same specialist again. `record_result()` keeps the first result for that agent and does not append a duplicate.
+
+**What do the step cap and cost cap do?**  
+Before more work, `cap_reason()` compares `path` length with `MAX_STEPS` and `cost_usd` with `MAX_COST_USD`. If either limit is reached, the run writes `FINISH` and a stop reason. Token counts from Groq are turned into cost after each successful routing call.
+
+### FastAPI and Redis
+
+**What does FastAPI add?**  
+It serves the same workflow over HTTP. `/health` checks Redis. `/graph` returns the mermaid text. `POST /runs` starts a run. `GET /runs/{thread_id}` reads a run. `POST /runs/{thread_id}/approval` sends the yes or no.
+
+**What is cache-aside here?**  
+The app reads Redis first. On a hit, it returns the cached public view. On a miss, it loads the Postgres checkpoint, builds the view, writes Redis, and returns that view. The app owns the cache fill. Redis does not load Postgres by itself.
+
+**Why is Postgres still the source of truth?**  
+Redis holds a short-lived public view with a TTL. Postgres holds the checkpoint that can resume the graph. If Redis is empty or expired, the run is still in Postgres.
+
+**Why cache the public view instead of the full checkpoint?**  
+The API caller needs status, path, answer, and source. The graph still resumes from the Postgres checkpoint. Redis is only the fast read of that public view.
 
 ## Run the Stage 9 checks
 
