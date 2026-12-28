@@ -1,8 +1,8 @@
 # Supervisor Multi-Agent Workflow
 
-Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 built that graph. Stage 2 lets Groq make the routing decision. Stage 3 saves a Postgres checkpoint after each node.
+Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 built that graph. Stage 2 lets Groq make the routing decision. Stage 3 saves a Postgres checkpoint after each node. Stage 4 stops a run and resumes it from that checkpoint.
 
-This project uses LangGraph, Pydantic, Groq, and Postgres. Specialists still look up local JSON files. Crash resume, retries, and the rest of the project card come later.
+This project uses LangGraph, Pydantic, Groq, and Postgres. Specialists still look up local JSON files. Retries, caps, and the rest of the project card come later.
 
 ## System flow
 
@@ -37,7 +37,8 @@ flowchart LR
     S4 --> S5[5. Run three sample requests and print the path]
     S5 --> S6[6. Ask Groq for a structured RouteDecision]
     S6 --> S7[7. Save Postgres checkpoints after each node]
-    S7 --> S8[8. Later: resume, retries, caps, API, and evals]
+    S7 --> S8[8. Stop after a node and resume from the checkpoint]
+    S8 --> S9[9. Later: retries, caps, API, and evals]
 ```
 
 ## File flow
@@ -149,9 +150,13 @@ The client only talks to Groq and returns text. The supervisor owns the routing 
 
 ### 7. Why does Stage 3 save checkpoints?
 
-`run_request()` opens `PostgresSaver` and compiles the graph with that checkpointer. LangGraph writes the state after each node under `thread_id`. `load_checkpoint()` reads the latest saved state for that id. Stage 4 will use the same rows to resume after a crash.
+`run_request()` opens `PostgresSaver` and compiles the graph with that checkpointer. LangGraph writes the state after each node under `thread_id`. `load_checkpoint()` reads the latest saved state for that id.
 
-## Run the Stage 3 checks
+### 8. How does Stage 4 resume a stopped run?
+
+`run_request(..., interrupt_after=["billing"])` stops after billing and keeps the checkpoint. `resume_request()` opens the same `thread_id` and calls `invoke(None, config)`. That continues from the saved state. It does not send the original request again, so billing does not run a second time.
+
+## Run the Stage 4 checks
 
 ```powershell
 cd "c:\AI Agents\supervisor-workflow"
@@ -168,6 +173,7 @@ $env:PYTHONPATH = "src"
 python scripts/try_route.py
 python scripts/try_graph.py
 python scripts/try_checkpoint.py
+python scripts/try_resume.py
 ```
 
 `try_route.py` should print:
@@ -186,6 +192,8 @@ Each graph run ends with `FINISH`. The route reason now comes from Groq.
 
 `try_checkpoint.py` should print a live path and a saved path that match, plus `SAVED NEXT: FINISH`.
 
+`try_resume.py` should stop at `supervisor -> billing`, then resume to `supervisor -> billing -> supervisor` with the invoice answer.
+
 ## How it was built
 
 1. Define each agent's role, the Pydantic shapes, and the shared graph state.
@@ -195,13 +203,13 @@ Each graph run ends with `FINISH`. The route reason now comes from Groq.
 5. Run three sample requests and print the path, route reason, and answer.
 6. Replace keyword routing with a Groq `RouteDecision`, and add `prompts/`, `llm/`, and config.
 7. Save a Postgres checkpoint after each node, then read that saved state back.
+8. Stop after billing, then resume the same `thread_id` from the last checkpoint.
 
 Later stages, still open:
 
-1. Resume a crashed run from the last checkpoint.
-2. Add retries, backoff, fallback, and idempotency.
-3. Cap steps and cost.
-4. Add human approval, graph visualization, a 30-request routing eval, FastAPI, and Redis.
+1. Add retries, backoff, fallback, and idempotency.
+2. Cap steps and cost.
+3. Add human approval, graph visualization, a 30-request routing eval, FastAPI, and Redis.
 
 ## What each file does
 
@@ -210,7 +218,8 @@ Later stages, still open:
 | `scripts/try_route.py` | Asks Groq to route the three sample requests. |
 | `scripts/try_graph.py` | Prints the role cards, then runs three sample requests through the graph. |
 | `scripts/try_checkpoint.py` | Runs one request and reads the saved Postgres checkpoint. |
-| `src/supervisor_workflow/agents/graph.py` | Builds the graph, routes from `next_agent`, saves checkpoints, and runs one request. |
+| `scripts/try_resume.py` | Stops after billing, then resumes the same `thread_id`. |
+| `src/supervisor_workflow/agents/graph.py` | Builds the graph, saves checkpoints, runs one request, and resumes a stopped run. |
 | `src/supervisor_workflow/checkpoints.py` | Opens PostgresSaver and creates the checkpoint tables. |
 | `src/supervisor_workflow/agents/supervisor.py` | Asks Groq for a `RouteDecision`, or finishes after a specialist result. |
 | `src/supervisor_workflow/agents/billing.py` | Looks up the invoice in `data/billing.json`. |
@@ -282,8 +291,9 @@ src/supervisor_workflow/
   agents/billing.py                       invoice lookup node
   agents/technical.py                     issue lookup node
   agents/sales.py                         plan lookup node
-  agents/graph.py                         LangGraph loop, checkpoints, and run_request()
+  agents/graph.py                         LangGraph loop, checkpoints, run, and resume
 scripts/try_route.py                      Stage 2 routing check
 scripts/try_graph.py                      Stage 2 graph check
 scripts/try_checkpoint.py                 Stage 3 checkpoint check
+scripts/try_resume.py                     Stage 4 resume check
 ```

@@ -4,6 +4,7 @@ START goes to the supervisor.
 The supervisor chooses billing, technical, sales, or FINISH.
 Stage 2 asks Groq for that choice.
 Stage 3 saves a Postgres checkpoint after each node.
+Stage 4 can stop after a node and resume from that checkpoint.
 Each specialist returns to the supervisor.
 """
 
@@ -27,7 +28,7 @@ def route_next(state: WorkflowState) -> str:
     return state.get("next_agent") or "FINISH"
 
 
-def build_graph(checkpointer=None):
+def build_graph(checkpointer=None, interrupt_after=None):
     builder = StateGraph(WorkflowState)
     # Node names must match the routing map below.
     builder.add_node("supervisor", supervisor_node)
@@ -54,19 +55,24 @@ def build_graph(checkpointer=None):
     builder.add_edge("technical", "supervisor")
     builder.add_edge("sales", "supervisor")
     # compile() checks the edges. The checkpointer saves state after each node.
-    return builder.compile(checkpointer=checkpointer)
+    # interrupt_after stops the run after those nodes and keeps the checkpoint.
+    return builder.compile(
+        checkpointer=checkpointer,
+        interrupt_after=interrupt_after,
+    )
 
 
 def run_request(
     request: str,
     customer_id: str = "C-100",
     thread_id: str | None = None,
+    interrupt_after: list[str] | None = None,
 ) -> WorkflowState:
     # A new thread_id starts a new run. Reusing one would continue the old checkpoint.
     thread_id = thread_id or str(uuid.uuid4())
     config = {"configurable": {"thread_id": thread_id}}
     with open_checkpointer() as checkpointer:
-        graph = build_graph(checkpointer)
+        graph = build_graph(checkpointer, interrupt_after=interrupt_after)
         # Start with an empty path. Each node appends its own name.
         return graph.invoke(
             {
@@ -79,6 +85,21 @@ def run_request(
         )
 
 
+def resume_request(thread_id: str) -> WorkflowState:
+    """Continue a stopped run from the last Postgres checkpoint."""
+    config = {"configurable": {"thread_id": thread_id}}
+    with open_checkpointer() as checkpointer:
+        graph = build_graph(checkpointer)
+        snapshot = graph.get_state(config)
+        if not snapshot.values:
+            raise ValueError(f"No checkpoint found for thread_id={thread_id}")
+        if not snapshot.next:
+            # The run already finished. Return the saved state.
+            return snapshot.values
+        # None means: do not send a new request. Continue from the checkpoint.
+        return graph.invoke(None, config)
+
+
 def load_checkpoint(thread_id: str) -> WorkflowState:
     """Read the latest saved state for one thread_id."""
     config = {"configurable": {"thread_id": thread_id}}
@@ -86,3 +107,12 @@ def load_checkpoint(thread_id: str) -> WorkflowState:
         graph = build_graph(checkpointer)
         snapshot = graph.get_state(config)
         return snapshot.values
+
+
+def next_nodes(thread_id: str) -> tuple[str, ...]:
+    """Show which node will run next for this thread_id."""
+    config = {"configurable": {"thread_id": thread_id}}
+    with open_checkpointer() as checkpointer:
+        graph = build_graph(checkpointer)
+        snapshot = graph.get_state(config)
+        return tuple(snapshot.next or ())

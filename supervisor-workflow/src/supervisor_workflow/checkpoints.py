@@ -1,7 +1,7 @@
 """Open the Postgres checkpointer used by the supervisor graph.
 
 LangGraph writes one checkpoint after each node.
-Stage 4 will load those rows to resume a crashed run.
+Stage 4 loads those rows to resume a stopped run.
 """
 
 from __future__ import annotations
