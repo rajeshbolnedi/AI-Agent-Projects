@@ -8,8 +8,8 @@ from pathlib import Path
 from supervisor_workflow.agents.specialist import record_result
 from supervisor_workflow.guardrails.caps import cap_reason, stop_for_cap
 from supervisor_workflow.guardrails.retry import call_with_retry
-from supervisor_workflow.schemas import SpecialistResult
-from supervisor_workflow.state import WorkflowState
+from supervisor_workflow.models.schemas import SpecialistResult
+from supervisor_workflow.models.state import WorkflowState
 
 # agents/sales.py -> supervisor_workflow -> src -> project root
 DATA_FILE = Path(__file__).resolve().parents[3] / "data" / "sales.json"

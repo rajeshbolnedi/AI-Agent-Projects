@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from supervisor_workflow.agents.graph import run_request
-from supervisor_workflow.visualize import graph_mermaid, path_text
+from supervisor_workflow.api.visualize import graph_mermaid, path_text
 
 REQUEST = "I was charged twice on my invoice."
 

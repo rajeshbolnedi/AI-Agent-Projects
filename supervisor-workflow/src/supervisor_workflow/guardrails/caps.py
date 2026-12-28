@@ -6,7 +6,7 @@ Stage 6 checks these limits before a node does more work.
 from __future__ import annotations
 
 from supervisor_workflow import config
-from supervisor_workflow.state import WorkflowState
+from supervisor_workflow.models.state import WorkflowState
 
 STEP_CAP_REASON = "Stopped: step cap reached."
 COST_CAP_REASON = "Stopped: cost cap reached."

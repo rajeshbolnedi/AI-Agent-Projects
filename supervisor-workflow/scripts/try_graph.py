@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from supervisor_workflow.agents.graph import run_request
-from supervisor_workflow.roles import TEAM
+from supervisor_workflow.models.roles import TEAM
 
 # One request for each specialist.
 REQUESTS = [

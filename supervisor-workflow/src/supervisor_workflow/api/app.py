@@ -8,9 +8,9 @@ from __future__ import annotations
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from supervisor_workflow.cache import ping
-from supervisor_workflow.runs import approve_run, read_run, start_run
-from supervisor_workflow.visualize import graph_mermaid
+from supervisor_workflow.api.runs import approve_run, read_run, start_run
+from supervisor_workflow.api.visualize import graph_mermaid
+from supervisor_workflow.storage.cache import ping
 
 app = FastAPI(title="Supervisor Workflow")
 

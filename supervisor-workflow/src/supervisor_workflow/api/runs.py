@@ -14,8 +14,8 @@ from supervisor_workflow.agents.graph import (
     resume_request,
     run_request,
 )
-from supervisor_workflow.cache import get_run, set_run
-from supervisor_workflow.state import WorkflowState
+from supervisor_workflow.models.state import WorkflowState
+from supervisor_workflow.storage.cache import get_run, set_run
 
 
 def public_view(thread_id: str, state: WorkflowState, source: str) -> dict:

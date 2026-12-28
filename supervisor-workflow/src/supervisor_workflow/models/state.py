@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TypedDict
 
-from supervisor_workflow.schemas import AgentName
+from supervisor_workflow.models.schemas import AgentName
 
 
 class WorkflowState(TypedDict, total=False):

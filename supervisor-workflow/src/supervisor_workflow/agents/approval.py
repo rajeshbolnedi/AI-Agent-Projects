@@ -8,7 +8,7 @@ from __future__ import annotations
 from langgraph.types import interrupt
 
 from supervisor_workflow.guardrails.caps import cap_reason, stop_for_cap
-from supervisor_workflow.state import WorkflowState
+from supervisor_workflow.models.state import WorkflowState
 
 REJECT_REASON = "Stopped: billing was not approved."
 YES_ANSWERS = {"yes", "y", "approve", "approved", "true"}

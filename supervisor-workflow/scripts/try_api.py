@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from supervisor_workflow.api import app
-from supervisor_workflow.cache import cache_key, _client
+from supervisor_workflow.storage.cache import cache_key, _client
 
 client = TestClient(app)
 

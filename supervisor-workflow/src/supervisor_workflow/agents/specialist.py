@@ -5,7 +5,7 @@ Idempotency: if this agent already wrote a result, return it again.
 
 from __future__ import annotations
 
-from supervisor_workflow.state import WorkflowState
+from supervisor_workflow.models.state import WorkflowState
 
 
 def already_answered(state: WorkflowState, agent: str) -> dict | None:

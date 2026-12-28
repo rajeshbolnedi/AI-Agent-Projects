@@ -22,8 +22,8 @@ from supervisor_workflow.agents.billing import billing_node
 from supervisor_workflow.agents.sales import sales_node
 from supervisor_workflow.agents.supervisor import supervisor_node
 from supervisor_workflow.agents.technical import technical_node
-from supervisor_workflow.checkpoints import open_checkpointer
-from supervisor_workflow.state import WorkflowState
+from supervisor_workflow.models.state import WorkflowState
+from supervisor_workflow.storage.checkpoints import open_checkpointer
 
 
 def route_next(state: WorkflowState) -> str:

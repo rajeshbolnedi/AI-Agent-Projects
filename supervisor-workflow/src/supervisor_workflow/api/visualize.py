@@ -6,7 +6,7 @@ Stage 8 uses LangGraph's mermaid export for the graph picture.
 from __future__ import annotations
 
 from supervisor_workflow.agents.graph import build_graph
-from supervisor_workflow.state import WorkflowState
+from supervisor_workflow.models.state import WorkflowState
 
 
 def graph_mermaid() -> str:

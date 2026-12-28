@@ -4,6 +4,8 @@ Learning rebuild of a support desk. A supervisor reads one customer request and 
 
 This project uses LangGraph, Pydantic, Groq, Postgres, FastAPI, and Redis. Specialists still look up local JSON files.
 
+The package is grouped by job: `models/` for shapes and state, `storage/` for Postgres and Redis, `api/` for HTTP and run handling, `agents/` for the graph, `llm/` for Groq, and `guardrails/` for retries and caps. `config.py` and `prompts.py` stay at the package root because every layer uses them.
+
 ## System flow
 
 ```mermaid
@@ -55,7 +57,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    API[api.py POST /runs] -->|1. request| RUNS[runs.py start_run]
+    API[api/app.py POST /runs] -->|1. request| RUNS[api/runs.py start_run]
     TRY[scripts/try_api.py] --> API
     RUNS -->|2. thread_id and request| RUN[agents/graph.py run_request]
     RUN -->|3. empty path and results| GRAPH[compiled StateGraph]
@@ -88,7 +90,7 @@ flowchart LR
     SUP -->|14. FINISH and answer| ROUTE
     ROUTE -->|15. END| RUN
     GRAPH -->|16. save checkpoint| PG[(Postgres)]
-    RUNS -->|17. public run view| CACHE[cache.py]
+    RUNS -->|17. public run view| CACHE[storage/cache.py]
     CACHE --> REDIS[(Redis)]
     RUNS -->|18. status, path, answer| API
 ```
@@ -99,7 +101,7 @@ This project uses a small set of patterns. Each one has a job in the current cod
 
 ```mermaid
 flowchart LR
-    API[api.py] --> RUNS[Facade: runs.py]
+    API[api/app.py] --> RUNS[Facade: api/runs.py]
     RUNS --> FACADE[run_request]
     FACADE --> GRAPH[StateGraph loop]
     GRAPH --> SUP[Supervisor router]
@@ -135,11 +137,11 @@ On the first visit, `choose_specialist()` asks Groq for JSON. `parse_route_decis
 
 ### 5. Role cards
 
-`roles.py` names each agent's role, goal, tools, and output shape. `scripts/try_graph.py` prints those cards before the three sample runs.
+`models/roles.py` names each agent's role, goal, tools, and output shape. `scripts/try_graph.py` prints those cards before the three sample runs.
 
 ### 6. Caps, approval, and cache
 
-`cap_reason()` stops a long or expensive run. Approval pauses billing until a person says yes or no. `runs.py` reads Redis first and falls back to the Postgres checkpoint.
+`cap_reason()` stops a long or expensive run. Approval pauses billing until a person says yes or no. `api/runs.py` reads Redis first and falls back to the Postgres checkpoint.
 
 ## Simple questions
 
@@ -195,7 +197,7 @@ Billing is the sensitive step. After the supervisor chooses billing, the graph g
 
 ### 13. How does Stage 9 serve and cache a run?
 
-`POST /runs` starts one request. A billing request returns `waiting_for_approval`. `POST /runs/{thread_id}/approval` sends yes or no. `GET /runs/{thread_id}` reads Redis first. If Redis is empty, it loads the Postgres checkpoint and writes the view back to Redis.
+`api/app.py` exposes the routes. `api/runs.py` starts one request. A billing request returns `waiting_for_approval`. `POST /runs/{thread_id}/approval` sends yes or no. `GET /runs/{thread_id}` reads Redis first. If Redis is empty, it loads the Postgres checkpoint and writes the view back to Redis.
 
 ## Run the Stage 9 checks
 
@@ -294,16 +296,16 @@ The project card stages for this rebuild are done.
 | `scripts/try_visualize.py` | Prints the mermaid graph and one request path. |
 | `scripts/try_eval.py` | Routes 30 labeled requests and prints the score. |
 | `scripts/try_api.py` | Calls the API, approves billing, and checks the Redis cache. |
-| `src/supervisor_workflow/api.py` | FastAPI routes for health, graph, runs, and approval. |
-| `src/supervisor_workflow/runs.py` | Starts, reads, and approves one run. |
-| `src/supervisor_workflow/cache.py` | Stores a short-lived run view in Redis. |
-| `src/supervisor_workflow/visualize.py` | Builds the mermaid graph text and path text. |
+| `src/supervisor_workflow/api/app.py` | FastAPI routes for health, graph, runs, and approval. |
+| `src/supervisor_workflow/api/runs.py` | Starts, reads, and approves one run. |
+| `src/supervisor_workflow/api/visualize.py` | Builds the mermaid graph text and path text. |
+| `src/supervisor_workflow/storage/cache.py` | Stores a short-lived run view in Redis. |
 | `src/supervisor_workflow/agents/approval.py` | Waits for a yes or no before the billing lookup. |
 | `src/supervisor_workflow/guardrails/retry.py` | Retries a failing call with backoff. |
 | `src/supervisor_workflow/guardrails/caps.py` | Stops a run at the step cap or cost cap. |
 | `src/supervisor_workflow/agents/specialist.py` | Writes a specialist result once. |
 | `src/supervisor_workflow/agents/graph.py` | Builds the graph, saves checkpoints, runs one request, resumes a stopped run, and continues after approval. |
-| `src/supervisor_workflow/checkpoints.py` | Opens PostgresSaver and creates the checkpoint tables. |
+| `src/supervisor_workflow/storage/checkpoints.py` | Opens PostgresSaver and creates the checkpoint tables. |
 | `src/supervisor_workflow/agents/supervisor.py` | Asks Groq for a `RouteDecision`, records token cost, falls back to technical, or finishes after a specialist result. |
 | `src/supervisor_workflow/agents/billing.py` | Looks up the invoice in `data/billing.json`. |
 | `src/supervisor_workflow/agents/technical.py` | Looks up the issue in `data/technical.json`. |
@@ -312,9 +314,9 @@ The project card stages for this rebuild are done.
 | `src/supervisor_workflow/config.py` | Reads Groq, Postgres, retry, cap, and Redis settings from `.env` or `env`. |
 | `src/supervisor_workflow/prompts.py` | Loads prompt text from `prompts/`. |
 | `prompts/route_prompt.txt` | Tells the supervisor how to choose the next specialist. |
-| `src/supervisor_workflow/state.py` | Shared `WorkflowState` fields. |
-| `src/supervisor_workflow/schemas.py` | `CustomerRequest`, `RouteDecision`, and `SpecialistResult`. |
-| `src/supervisor_workflow/roles.py` | Role cards for the supervisor and three specialists. |
+| `src/supervisor_workflow/models/state.py` | Shared `WorkflowState` fields. |
+| `src/supervisor_workflow/models/schemas.py` | `CustomerRequest`, `RouteDecision`, and `SpecialistResult`. |
+| `src/supervisor_workflow/models/roles.py` | Role cards for the supervisor and three specialists. |
 | `data/billing.json` | Invoice `INV-1042`, charged twice. |
 | `data/technical.json` | Known login-loop issue. |
 | `data/sales.json` | Team plan price and seats. |
@@ -325,8 +327,8 @@ The project card stages for this rebuild are done.
 
 Example: `I was charged twice on my invoice.`
 
-1. **`scripts/try_graph.py` or `api.py`**  
-   A check script or `POST /runs` starts the request. The API path goes through `runs.py`.
+1. **`scripts/try_graph.py` or `api/app.py`**  
+   A check script or `POST /runs` starts the request. The API path goes through `api/runs.py`.
 
 2. **`agents/graph.py`**  
    `run_request()` builds the graph and starts with an empty `path` and empty `specialist_results`.
@@ -369,16 +371,17 @@ data/sales.json                           Team plan lookup for C-100
 data/routing_eval.json                    30 labeled routing requests
 src/supervisor_workflow/
   config.py                               Groq, Postgres, retry, cap, and Redis settings
-  cache.py                                Redis run cache
-  runs.py                                 start, read, and approve one run
-  api.py                                  FastAPI routes
-  checkpoints.py                          PostgresSaver setup
+  prompts.py                              load prompt files
+  models/schemas.py                       request, route, and specialist shapes
+  models/state.py                         shared graph state
+  models/roles.py                         team role cards
+  storage/checkpoints.py                  PostgresSaver setup
+  storage/cache.py                        Redis run cache
+  api/app.py                              FastAPI routes
+  api/runs.py                             start, read, and approve one run
+  api/visualize.py                        mermaid graph and path text
   guardrails/retry.py                     retry with backoff
   guardrails/caps.py                      step and cost caps
-  prompts.py                              load prompt files
-  roles.py                                team role cards
-  schemas.py                              request, route, and specialist shapes
-  state.py                                shared graph state
   llm/client.py                           Groq chat call with retry and token counts
   agents/supervisor.py                    Groq router, cost tracking, fallback, and finish step
   agents/approval.py                      pause before billing and wait for yes or no
@@ -386,7 +389,6 @@ src/supervisor_workflow/
   agents/billing.py                       invoice lookup node
   agents/technical.py                     issue lookup node
   agents/sales.py                         plan lookup node
-  visualize.py                            mermaid graph and path text
   agents/graph.py                         LangGraph loop, checkpoints, run, resume, and approval
 scripts/try_route.py                      Stage 2 routing check
 scripts/try_graph.py                      Stage 2 graph check
