@@ -1,4 +1,4 @@
-"""Settings for Groq routing, Postgres checkpoints, and Stage 5 retries."""
+"""Settings for Groq routing, Postgres checkpoints, retries, and Stage 6 caps."""
 
 from __future__ import annotations
 
@@ -28,6 +28,10 @@ class Settings:
     database_url: str
     max_retries: int
     retry_backoff_seconds: float
+    max_steps: int
+    max_cost_usd: float
+    input_cost_per_million: float
+    output_cost_per_million: float
 
 
 def get_settings() -> Settings:
@@ -41,4 +45,8 @@ def get_settings() -> Settings:
         database_url=(os.getenv("DATABASE_URL") or "").strip(),
         max_retries=int(os.getenv("MAX_RETRIES", "3")),
         retry_backoff_seconds=float(os.getenv("RETRY_BACKOFF_SECONDS", "0.2")),
+        max_steps=int(os.getenv("MAX_STEPS", "8")),
+        max_cost_usd=float(os.getenv("MAX_COST_USD", "0.05")),
+        input_cost_per_million=float(os.getenv("INPUT_COST_PER_MILLION", "0.20")),
+        output_cost_per_million=float(os.getenv("OUTPUT_COST_PER_MILLION", "0.60")),
     )

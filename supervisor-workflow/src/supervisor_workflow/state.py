@@ -21,3 +21,7 @@ class WorkflowState(TypedDict, total=False):
     specialist_results: list[dict]
     answer: str
     retry_count: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    stop_reason: str

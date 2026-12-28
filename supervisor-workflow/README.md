@@ -1,8 +1,8 @@
 # Supervisor Multi-Agent Workflow
 
-Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 built that graph. Stage 2 lets Groq make the routing decision. Stage 3 saves a Postgres checkpoint after each node. Stage 4 stops a run and resumes it from that checkpoint. Stage 5 retries a failed call, falls back when routing still fails, and writes each specialist result once.
+Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 built that graph. Stage 2 lets Groq make the routing decision. Stage 3 saves a Postgres checkpoint after each node. Stage 4 stops a run and resumes it from that checkpoint. Stage 5 retries a failed call, falls back when routing still fails, and writes each specialist result once. Stage 6 stops a run that takes too many steps or spends too much.
 
-This project uses LangGraph, Pydantic, Groq, and Postgres. Specialists still look up local JSON files. Step caps, cost caps, and the rest of the project card come later.
+This project uses LangGraph, Pydantic, Groq, and Postgres. Specialists still look up local JSON files. Human approval and the rest of the project card come later.
 
 ## System flow
 
@@ -10,21 +10,24 @@ This project uses LangGraph, Pydantic, Groq, and Postgres. Specialists still loo
 flowchart LR
     A[1. scripts/try_graph.py sends one customer request] --> B[2. run_request starts the compiled graph]
     B --> C[3. START enters the supervisor]
-    C --> D{4. Did a specialist already answer?}
-    D -->|No| E[5. Supervisor loads route_prompt.txt and asks Groq]
-    E --> F[6. Parse the reply into RouteDecision]
-    F --> G{7. Which specialist?}
-    G -->|billing| H[8. Billing looks up data/billing.json]
-    G -->|technical| I[8. Technical looks up data/technical.json]
-    G -->|sales| J[8. Sales looks up data/sales.json]
-    H --> K[9. Specialist appends its result and returns to the supervisor]
-    I --> K
-    J --> K
-    K --> C
-    D -->|Yes| L[10. Supervisor writes FINISH and copies the specialist summary]
-    L --> M[11. route_next maps FINISH to END]
-    M --> N[12. Postgres keeps the last checkpoint for this thread_id]
-    N --> O[13. Script prints path, route reason, answer, and saved state]
+    C --> D{4. Step cap or cost cap already hit?}
+    D -->|Yes| Z[Stop with the cap reason]
+    D -->|No| E{5. Did a specialist already answer?}
+    E -->|No| F[6. Supervisor loads route_prompt.txt and asks Groq]
+    F --> G[7. Parse the reply into RouteDecision and add token cost]
+    G --> H{8. Which specialist?}
+    H -->|billing| I[9. Billing looks up data/billing.json]
+    H -->|technical| J[9. Technical looks up data/technical.json]
+    H -->|sales| K[9. Sales looks up data/sales.json]
+    I --> L[10. Specialist appends its result and returns to the supervisor]
+    J --> L
+    K --> L
+    L --> C
+    E -->|Yes| M[11. Supervisor writes FINISH and copies the specialist summary]
+    M --> N[12. route_next maps FINISH to END]
+    Z --> N
+    N --> O[13. Postgres keeps the last checkpoint for this thread_id]
+    O --> P[14. Script prints path, route reason, answer, cost, and saved state]
 ```
 
 ## Implementation flow
@@ -39,7 +42,8 @@ flowchart LR
     S6 --> S7[7. Save Postgres checkpoints after each node]
     S7 --> S8[8. Stop after a node and resume from the checkpoint]
     S8 --> S9[9. Retry failed calls, fall back, and write each result once]
-    S9 --> S10[10. Later: caps, API, and evals]
+    S9 --> S10[10. Stop a run at the step cap or cost cap]
+    S10 --> S11[11. Later: approval, API, and evals]
 ```
 
 ## File flow
@@ -161,7 +165,11 @@ The client only talks to Groq and returns text. The supervisor owns the routing 
 
 `call_with_retry()` tries a failed Groq call or specialist lookup up to `MAX_RETRIES`, waiting longer after each failure. If routing still fails, the supervisor falls back to technical. If a specialist node runs again, `record_result()` keeps the first result and does not append a duplicate.
 
-## Run the Stage 5 checks
+### 10. How does Stage 6 stop a long or expensive run?
+
+Before a node does more work, `cap_reason()` checks `path` length against `MAX_STEPS` and `cost_usd` against `MAX_COST_USD`. Groq token counts are turned into a cost after each successful routing call. If either cap is hit, the run writes `FINISH` and a stop reason.
+
+## Run the Stage 6 checks
 
 ```powershell
 cd "c:\AI Agents\supervisor-workflow"
@@ -180,6 +188,7 @@ python scripts/try_graph.py
 python scripts/try_checkpoint.py
 python scripts/try_resume.py
 python scripts/try_retry.py
+python scripts/try_caps.py
 ```
 
 `try_route.py` should print:
@@ -202,6 +211,8 @@ Each graph run ends with `FINISH`. The route reason now comes from Groq.
 
 `try_retry.py` should show `GROQ CALLS: 2`, one specialist result, and the invoice answer.
 
+`try_caps.py` should show a normal invoice answer, then `Stopped: step cap reached.` and `Stopped: cost cap reached.`
+
 ## How it was built
 
 1. Define each agent's role, the Pydantic shapes, and the shared graph state.
@@ -213,11 +224,12 @@ Each graph run ends with `FINISH`. The route reason now comes from Groq.
 7. Save a Postgres checkpoint after each node, then read that saved state back.
 8. Stop after billing, then resume the same `thread_id` from the last checkpoint.
 9. Retry failed calls, fall back to technical, and write each specialist result once.
+10. Stop a run that hits the step cap or the cost cap.
 
 Later stages, still open:
 
-1. Cap steps and cost.
-2. Add human approval, graph visualization, a 30-request routing eval, FastAPI, and Redis.
+1. Add human approval.
+2. Add graph visualization, a 30-request routing eval, FastAPI, and Redis.
 
 ## What each file does
 
@@ -228,16 +240,18 @@ Later stages, still open:
 | `scripts/try_checkpoint.py` | Runs one request and reads the saved Postgres checkpoint. |
 | `scripts/try_resume.py` | Stops after billing, then resumes the same `thread_id`. |
 | `scripts/try_retry.py` | Forces the first Groq call to fail, then checks the retry. |
+| `scripts/try_caps.py` | Checks a normal run, then the step cap and cost cap. |
 | `src/supervisor_workflow/guardrails/retry.py` | Retries a failing call with backoff. |
+| `src/supervisor_workflow/guardrails/caps.py` | Stops a run at the step cap or cost cap. |
 | `src/supervisor_workflow/agents/specialist.py` | Writes a specialist result once. |
 | `src/supervisor_workflow/agents/graph.py` | Builds the graph, saves checkpoints, runs one request, and resumes a stopped run. |
 | `src/supervisor_workflow/checkpoints.py` | Opens PostgresSaver and creates the checkpoint tables. |
-| `src/supervisor_workflow/agents/supervisor.py` | Asks Groq for a `RouteDecision`, falls back to technical, or finishes after a specialist result. |
+| `src/supervisor_workflow/agents/supervisor.py` | Asks Groq for a `RouteDecision`, records token cost, falls back to technical, or finishes after a specialist result. |
 | `src/supervisor_workflow/agents/billing.py` | Looks up the invoice in `data/billing.json`. |
 | `src/supervisor_workflow/agents/technical.py` | Looks up the issue in `data/technical.json`. |
 | `src/supervisor_workflow/agents/sales.py` | Looks up the plan in `data/sales.json`. |
-| `src/supervisor_workflow/llm/client.py` | Sends one prompt to Groq, retries a failed call, and returns the reply text. |
-| `src/supervisor_workflow/config.py` | Reads Groq, Postgres, and retry settings from `.env` or `env`. |
+| `src/supervisor_workflow/llm/client.py` | Sends one prompt to Groq, retries a failed call, and returns the reply text plus token counts. |
+| `src/supervisor_workflow/config.py` | Reads Groq, Postgres, retry, and cap settings from `.env` or `env`. |
 | `src/supervisor_workflow/prompts.py` | Loads prompt text from `prompts/`. |
 | `prompts/route_prompt.txt` | Tells the supervisor how to choose the next specialist. |
 | `src/supervisor_workflow/state.py` | Shared `WorkflowState` fields. |
@@ -246,7 +260,7 @@ Later stages, still open:
 | `data/billing.json` | Invoice `INV-1042`, charged twice. |
 | `data/technical.json` | Known login-loop issue. |
 | `data/sales.json` | Team plan price and seats. |
-| `.env.example` | Placeholder Groq, Postgres, and retry settings. Copy this to `.env`. |
+| `.env.example` | Placeholder Groq, Postgres, retry, and cap settings. Copy this to `.env`. |
 
 ## One request, file by file
 
@@ -291,15 +305,16 @@ data/billing.json                         invoice lookup for C-100
 data/technical.json                       login-loop lookup for C-100
 data/sales.json                           Team plan lookup for C-100
 src/supervisor_workflow/
-  config.py                               Groq, Postgres, and retry settings
+  config.py                               Groq, Postgres, retry, and cap settings
   checkpoints.py                          PostgresSaver setup
   guardrails/retry.py                     retry with backoff
+  guardrails/caps.py                      step and cost caps
   prompts.py                              load prompt files
   roles.py                                team role cards
   schemas.py                              request, route, and specialist shapes
   state.py                                shared graph state
-  llm/client.py                           Groq chat call with retry
-  agents/supervisor.py                    Groq router, fallback, and finish step
+  llm/client.py                           Groq chat call with retry and token counts
+  agents/supervisor.py                    Groq router, cost tracking, fallback, and finish step
   agents/specialist.py                    write each specialist result once
   agents/billing.py                       invoice lookup node
   agents/technical.py                     issue lookup node
@@ -310,4 +325,5 @@ scripts/try_graph.py                      Stage 2 graph check
 scripts/try_checkpoint.py                 Stage 3 checkpoint check
 scripts/try_resume.py                     Stage 4 resume check
 scripts/try_retry.py                      Stage 5 retry check
+scripts/try_caps.py                       Stage 6 cap check
 ```

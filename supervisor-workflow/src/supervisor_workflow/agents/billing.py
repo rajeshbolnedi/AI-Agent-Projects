@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from supervisor_workflow.agents.specialist import record_result
+from supervisor_workflow.guardrails.caps import cap_reason, stop_for_cap
 from supervisor_workflow.guardrails.retry import call_with_retry
 from supervisor_workflow.schemas import SpecialistResult
 from supervisor_workflow.state import WorkflowState
@@ -15,6 +16,10 @@ DATA_FILE = Path(__file__).resolve().parents[3] / "data" / "billing.json"
 
 
 def billing_node(state: WorkflowState) -> dict:
+    reason = cap_reason(state)
+    if reason:
+        return stop_for_cap(state, reason)
+
     def lookup() -> SpecialistResult:
         records = json.loads(DATA_FILE.read_text(encoding="utf-8"))
         customer_id = state.get("customer_id", "C-100")

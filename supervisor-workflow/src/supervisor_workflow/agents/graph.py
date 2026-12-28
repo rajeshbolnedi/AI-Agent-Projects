@@ -6,6 +6,7 @@ Stage 2 asks Groq for that choice.
 Stage 3 saves a Postgres checkpoint after each node.
 Stage 4 can stop after a node and resume from that checkpoint.
 Each specialist returns to the supervisor.
+Stage 6 stops a run that hits the step cap or the cost cap.
 """
 
 from __future__ import annotations
@@ -80,6 +81,10 @@ def run_request(
                 "customer_id": customer_id,
                 "path": [],
                 "specialist_results": [],
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cost_usd": 0.0,
+                "stop_reason": "",
             },
             config,
         )

@@ -4,9 +4,12 @@ This file only talks to the model.
 It does not choose billing, technical, or sales.
 The supervisor reads the returned text and turns it into a RouteDecision.
 Stage 5 retries a failed Groq call with backoff.
+Stage 6 also returns token counts so the run can track cost.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 import httpx
 
@@ -31,6 +34,13 @@ class ModelCallError(Exception):
         self.detail = detail
 
 
+@dataclass(frozen=True)
+class ModelReply:
+    text: str
+    input_tokens: int
+    output_tokens: int
+
+
 def ask_text(
     system_prompt: str,
     user_message: str,
@@ -38,6 +48,16 @@ def ask_text(
     max_tokens: int = 256,
 ) -> str:
     """Ask Groq and retry ModelCallError with backoff."""
+    return ask_reply(system_prompt, user_message, settings, max_tokens).text
+
+
+def ask_reply(
+    system_prompt: str,
+    user_message: str,
+    settings: Settings | None = None,
+    max_tokens: int = 256,
+) -> ModelReply:
+    """Ask Groq, retry a failed call, and return text plus token counts."""
     settings = settings or get_settings()
     return call_with_retry(
         lambda: _ask_text_once(system_prompt, user_message, settings, max_tokens),
@@ -50,8 +70,8 @@ def _ask_text_once(
     user_message: str,
     settings: Settings,
     max_tokens: int = 256,
-) -> str:
-    """Ask Groq once and return only the reply text.
+) -> ModelReply:
+    """Ask Groq once and return the reply text plus token counts.
 
     system_prompt: the routing rules from prompts/route_prompt.txt
     user_message: the customer request
@@ -115,5 +135,10 @@ def _ask_text_once(
     if not text:
         raise ModelCallError("Groq returned an empty reply.")
 
+    usage = data.get("usage") or {}
     # Return raw text. parse_route_decision() in the supervisor will read the JSON.
-    return text
+    return ModelReply(
+        text=text,
+        input_tokens=int(usage.get("prompt_tokens") or 0),
+        output_tokens=int(usage.get("completion_tokens") or 0),
+    )
