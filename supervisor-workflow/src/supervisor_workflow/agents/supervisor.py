@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-from supervisor_workflow.llm.client import ask_text
+from supervisor_workflow.llm.client import ModelCallError, ask_text
 from supervisor_workflow.prompts import load_prompt
 from supervisor_workflow.schemas import RouteDecision
 from supervisor_workflow.state import WorkflowState
@@ -45,8 +45,15 @@ def supervisor_node(state: WorkflowState) -> dict:
 
 def choose_specialist(request: str) -> RouteDecision:
     system_prompt = load_prompt("route_prompt.txt")
-    raw = ask_text(system_prompt, request)
-    return parse_route_decision(raw)
+    try:
+        raw = ask_text(system_prompt, request)
+        return parse_route_decision(raw)
+    except (ModelCallError, ValueError):
+        # All retries failed, or the reply was not a valid RouteDecision.
+        return RouteDecision(
+            next_agent="technical",
+            reason="Routing failed, so technical takes the request.",
+        )
 
 
 def parse_route_decision(text: str) -> RouteDecision:

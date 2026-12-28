@@ -3,6 +3,7 @@
 This file only talks to the model.
 It does not choose billing, technical, or sales.
 The supervisor reads the returned text and turns it into a RouteDecision.
+Stage 5 retries a failed Groq call with backoff.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import httpx
 
 from supervisor_workflow.config import Settings, get_settings
+from supervisor_workflow.guardrails.retry import call_with_retry
 
 # Used when the local env file has no GROQ_BASE_URL.
 DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
@@ -20,7 +22,7 @@ DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b"
 class ModelCallError(Exception):
     """A model request failed.
 
-    The supervisor can catch this later and show a clear routing error.
+    Stage 5 retries this error. If every try fails, the supervisor falls back.
     """
 
     def __init__(self, detail: str):
@@ -35,16 +37,27 @@ def ask_text(
     settings: Settings | None = None,
     max_tokens: int = 256,
 ) -> str:
+    """Ask Groq and retry ModelCallError with backoff."""
+    settings = settings or get_settings()
+    return call_with_retry(
+        lambda: _ask_text_once(system_prompt, user_message, settings, max_tokens),
+        retry_on=(ModelCallError,),
+    )
+
+
+def _ask_text_once(
+    system_prompt: str,
+    user_message: str,
+    settings: Settings,
+    max_tokens: int = 256,
+) -> str:
     """Ask Groq once and return only the reply text.
 
     system_prompt: the routing rules from prompts/route_prompt.txt
     user_message: the customer request
-    settings: optional; load from env when the caller does not pass them
+    settings: loaded from env by ask_text()
     max_tokens: routing replies are short, so 256 is enough
     """
-    # If the caller did not pass settings, read them from the local env file.
-    settings = settings or get_settings()
-
     # Stage 2 only talks to Groq.
     if settings.llm_provider != "groq":
         raise ValueError(

@@ -20,3 +20,4 @@ class WorkflowState(TypedDict, total=False):
     path: list[str]  # node names in the order they ran
     specialist_results: list[dict]
     answer: str
+    retry_count: int

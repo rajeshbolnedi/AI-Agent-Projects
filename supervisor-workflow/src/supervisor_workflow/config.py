@@ -1,4 +1,4 @@
-"""Settings for Groq routing and Postgres checkpoints."""
+"""Settings for Groq routing, Postgres checkpoints, and Stage 5 retries."""
 
 from __future__ import annotations
 
@@ -26,6 +26,8 @@ class Settings:
     groq_model: str
     groq_timeout_seconds: int
     database_url: str
+    max_retries: int
+    retry_backoff_seconds: float
 
 
 def get_settings() -> Settings:
@@ -37,4 +39,6 @@ def get_settings() -> Settings:
         groq_model=os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
         groq_timeout_seconds=int(os.getenv("GROQ_TIMEOUT_SECONDS", "30")),
         database_url=(os.getenv("DATABASE_URL") or "").strip(),
+        max_retries=int(os.getenv("MAX_RETRIES", "3")),
+        retry_backoff_seconds=float(os.getenv("RETRY_BACKOFF_SECONDS", "0.2")),
     )
