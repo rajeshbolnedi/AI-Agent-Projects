@@ -95,6 +95,82 @@ flowchart LR
     RUNS -->|18. status, path, answer| API
 ```
 
+## Graph
+
+This is the compiled LangGraph. Stage 8 prints the same nodes and edges.
+
+```mermaid
+flowchart TD
+    START([START]) --> SUP[supervisor]
+    SUP -->|billing| APPROVE[approval]
+    SUP -->|technical| TECH[technical]
+    SUP -->|sales| SALES[sales]
+    SUP -->|FINISH| END([END])
+    APPROVE -->|yes| BILL[billing]
+    APPROVE -->|no| END
+    BILL --> SUP
+    TECH --> SUP
+    SALES --> SUP
+```
+
+The first supervisor visit chooses the next node. Billing goes to approval first. Technical and sales skip that gate. Each specialist returns to the supervisor. The second supervisor visit writes `FINISH`. A rejected billing approval ends the run without a billing lookup.
+
+## Approval and resume
+
+A billing request takes two calls. The first call pauses. The second call sends yes or no for the same `thread_id`.
+
+```mermaid
+sequenceDiagram
+    participant Caller
+    participant API as api/app.py
+    participant Runs as api/runs.py
+    participant Graph as agents/graph.py
+    participant Approve as agents/approval.py
+    participant PG as Postgres
+    participant Redis
+
+    Caller->>API: POST /runs with a billing request
+    API->>Runs: start_run
+    Runs->>Graph: run_request
+    Graph->>Approve: interrupt and wait
+    Approve->>PG: keep the checkpoint
+    Graph-->>Runs: paused
+    Runs->>Redis: save the public view
+    Runs-->>Caller: waiting_for_approval
+
+    Caller->>API: POST /runs/{thread_id}/approval
+    API->>Runs: approve_run
+    Runs->>Graph: resume_request with yes or no
+    alt yes
+        Graph->>Graph: billing lookup, then supervisor FINISH
+    else no
+        Graph->>Graph: stop, billing was not approved
+    end
+    Graph->>PG: save the checkpoint
+    Runs->>Redis: save the public view
+    Runs-->>Caller: finished or stopped
+```
+
+`interrupt()` is what pauses the first call. `Command(resume=...)` continues that same checkpoint. It does not start a new request.
+
+## Cache-aside
+
+`GET /runs/{thread_id}` reads Redis first. Postgres stays the checkpoint source of truth.
+
+```mermaid
+flowchart TD
+    GET[GET /runs/thread_id] --> READ[api/runs.py read_run]
+    READ --> CACHE{Redis has this thread_id?}
+    CACHE -->|hit| HIT[Return the cached view with source redis]
+    CACHE -->|miss| PG[Load the Postgres checkpoint]
+    PG -->|missing| NF[404 Run not found]
+    PG -->|found| VIEW[Build the public view with source postgres]
+    VIEW --> WRITE[Write Redis with the TTL]
+    WRITE --> RET[Return the view]
+```
+
+A start or approval call writes Redis after the graph returns. A later read can use that short-lived view. If Redis is empty, the read rebuilds the view from Postgres and writes Redis again.
+
 ## Design patterns
 
 This project uses a small set of patterns. Each one has a job in the current code.
@@ -189,15 +265,15 @@ Before a node does more work, `cap_reason()` checks `path` length against `MAX_S
 
 ### 11. How does Stage 7 wait for approval?
 
-Billing is the sensitive step. After the supervisor chooses billing, the graph goes to the approval node. `interrupt()` pauses the run and keeps the checkpoint. `resume_request(..., approval="yes")` continues to billing. `approval="no"` stops the run with `Stopped: billing was not approved.`
+Billing is the sensitive step. After the supervisor chooses billing, the graph goes to the approval node. `interrupt()` pauses the run and keeps the checkpoint. `resume_request(..., approval="yes")` continues to billing. `approval="no"` stops the run with `Stopped: billing was not approved.` The approval and resume diagram above shows the two calls.
 
 ### 12. How does Stage 8 show the graph and score routing?
 
-`graph_mermaid()` asks LangGraph for a mermaid picture of the nodes and edges. `try_eval.py` sends 30 labeled requests through `choose_specialist()` and prints how many matched the expected specialist. The eval waits between calls so Groq's request limit does not turn misses into the technical fallback.
+`graph_mermaid()` asks LangGraph for a mermaid picture of the nodes and edges. That picture is the graph diagram above. `try_eval.py` sends 30 labeled requests through `choose_specialist()` and prints how many matched the expected specialist. The eval waits between calls so Groq's request limit does not turn misses into the technical fallback.
 
 ### 13. How does Stage 9 serve and cache a run?
 
-`api/app.py` exposes the routes. `api/runs.py` starts one request. A billing request returns `waiting_for_approval`. `POST /runs/{thread_id}/approval` sends yes or no. `GET /runs/{thread_id}` reads Redis first. If Redis is empty, it loads the Postgres checkpoint and writes the view back to Redis.
+`api/app.py` exposes the routes. `api/runs.py` starts one request. A billing request returns `waiting_for_approval`. `POST /runs/{thread_id}/approval` sends yes or no. `GET /runs/{thread_id}` reads Redis first. If Redis is empty, it loads the Postgres checkpoint and writes the view back to Redis. The cache-aside diagram above shows that read path.
 
 ## Run the Stage 9 checks
 
