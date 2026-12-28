@@ -1,4 +1,4 @@
-"""Settings for Groq routing, Postgres checkpoints, retries, and Stage 6 caps."""
+"""Settings for Groq routing, Postgres checkpoints, retries, caps, and Redis."""
 
 from __future__ import annotations
 
@@ -32,6 +32,8 @@ class Settings:
     max_cost_usd: float
     input_cost_per_million: float
     output_cost_per_million: float
+    redis_url: str
+    redis_ttl_seconds: int
 
 
 def get_settings() -> Settings:
@@ -49,4 +51,6 @@ def get_settings() -> Settings:
         max_cost_usd=float(os.getenv("MAX_COST_USD", "0.05")),
         input_cost_per_million=float(os.getenv("INPUT_COST_PER_MILLION", "0.20")),
         output_cost_per_million=float(os.getenv("OUTPUT_COST_PER_MILLION", "0.60")),
+        redis_url=(os.getenv("REDIS_URL") or "redis://localhost:6379/0").strip(),
+        redis_ttl_seconds=int(os.getenv("REDIS_TTL_SECONDS", "300")),
     )

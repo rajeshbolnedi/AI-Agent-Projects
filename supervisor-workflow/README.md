@@ -1,8 +1,8 @@
 # Supervisor Multi-Agent Workflow
 
-Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 built that graph. Stage 2 lets Groq make the routing decision. Stage 3 saves a Postgres checkpoint after each node. Stage 4 stops a run and resumes it from that checkpoint. Stage 5 retries a failed call, falls back when routing still fails, and writes each specialist result once. Stage 6 stops a run that takes too many steps or spends too much. Stage 7 pauses before billing until a person approves or rejects that lookup.
+Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 built that graph. Stage 2 lets Groq make the routing decision. Stage 3 saves a Postgres checkpoint after each node. Stage 4 stops a run and resumes it from that checkpoint. Stage 5 retries a failed call, falls back when routing still fails, and writes each specialist result once. Stage 6 stops a run that takes too many steps or spends too much. Stage 7 pauses before billing until a person approves or rejects that lookup. Stage 8 prints the graph and scores 30 routing requests. Stage 9 serves the workflow over FastAPI and caches short-lived run views in Redis.
 
-This project uses LangGraph, Pydantic, Groq, and Postgres. Specialists still look up local JSON files. Graph visualization and the rest of the project card come later.
+This project uses LangGraph, Pydantic, Groq, Postgres, FastAPI, and Redis. Specialists still look up local JSON files.
 
 ## System flow
 
@@ -46,7 +46,8 @@ flowchart LR
     S8 --> S9[9. Retry failed calls, fall back, and write each result once]
     S9 --> S10[10. Stop a run at the step cap or cost cap]
     S10 --> S11[11. Pause before billing and wait for approval]
-    S11 --> S12[12. Later: visualization, API, and evals]
+    S11 --> S12[12. Draw the graph and score 30 routing requests]
+    S12 --> S13[13. Serve the workflow with FastAPI and cache runs in Redis]
 ```
 
 ## File flow
@@ -177,7 +178,15 @@ Before a node does more work, `cap_reason()` checks `path` length against `MAX_S
 
 Billing is the sensitive step. After the supervisor chooses billing, the graph goes to the approval node. `interrupt()` pauses the run and keeps the checkpoint. `resume_request(..., approval="yes")` continues to billing. `approval="no"` stops the run with `Stopped: billing was not approved.`
 
-## Run the Stage 7 checks
+### 12. How does Stage 8 show the graph and score routing?
+
+`graph_mermaid()` asks LangGraph for a mermaid picture of the nodes and edges. `try_eval.py` sends 30 labeled requests through `choose_specialist()` and prints how many matched the expected specialist. The eval waits between calls so Groq's request limit does not turn misses into the technical fallback.
+
+### 13. How does Stage 9 serve and cache a run?
+
+`POST /runs` starts one request. A billing request returns `waiting_for_approval`. `POST /runs/{thread_id}/approval` sends yes or no. `GET /runs/{thread_id}` reads Redis first. If Redis is empty, it loads the Postgres checkpoint and writes the view back to Redis.
+
+## Run the Stage 9 checks
 
 ```powershell
 cd "c:\AI Agents\supervisor-workflow"
@@ -187,7 +196,7 @@ pip install -r requirements.txt
 copy .env.example .env
 ```
 
-Put `GROQ_API_KEY` and `DATABASE_URL` in `.env`. Git ignores `.env` and the local `env` file. Postgres must be running, with a database named `supervisor_workflow`.
+Put `GROQ_API_KEY` and `DATABASE_URL` in `.env`. Git ignores `.env` and the local `env` file. Postgres must be running, with a database named `supervisor_workflow`. Redis must be running on `localhost:6379`.
 
 ```powershell
 $env:PYTHONPATH = "src"
@@ -198,6 +207,9 @@ python scripts/try_resume.py
 python scripts/try_retry.py
 python scripts/try_caps.py
 python scripts/try_approval.py
+python scripts/try_visualize.py
+python scripts/try_eval.py
+python scripts/try_api.py
 ```
 
 `try_route.py` should print:
@@ -224,6 +236,12 @@ Each graph run ends with `FINISH`. The route reason now comes from Groq.
 
 `try_approval.py` should pause after `supervisor`, finish with the invoice answer after `yes`, and stop with `Stopped: billing was not approved.` after `no`.
 
+`try_visualize.py` should print a mermaid graph with supervisor, approval, billing, technical, and sales, then the path `supervisor -> approval -> billing -> supervisor`.
+
+`try_eval.py` should print 30 routing results, then `SCORE` and `ACCURACY`. The paced run scored 29/30 before one sales sentence was clarified.
+
+`try_api.py` should finish a technical request, pause a billing request, approve it, then show a Postgres read followed by a Redis read.
+
 ## How it was built
 
 1. Define each agent's role, the Pydantic shapes, and the shared graph state.
@@ -237,11 +255,12 @@ Each graph run ends with `FINISH`. The route reason now comes from Groq.
 9. Retry failed calls, fall back to technical, and write each specialist result once.
 10. Stop a run that hits the step cap or the cost cap.
 11. Pause before billing and wait for a yes or no.
+12. Draw the graph and score 30 routing requests.
+13. Serve the workflow with FastAPI and cache runs in Redis.
 
 Later stages, still open:
 
-1. Add graph visualization and a 30-request routing eval.
-2. Add FastAPI and Redis.
+1. None. The project card stages for this rebuild are done.
 
 ## What each file does
 
@@ -254,6 +273,13 @@ Later stages, still open:
 | `scripts/try_retry.py` | Forces the first Groq call to fail, then checks the retry. |
 | `scripts/try_caps.py` | Checks a normal run, then the step cap and cost cap. |
 | `scripts/try_approval.py` | Pauses before billing, then approves one run and rejects another. |
+| `scripts/try_visualize.py` | Prints the mermaid graph and one request path. |
+| `scripts/try_eval.py` | Routes 30 labeled requests and prints the score. |
+| `scripts/try_api.py` | Calls the API, approves billing, and checks the Redis cache. |
+| `src/supervisor_workflow/api.py` | FastAPI routes for health, graph, runs, and approval. |
+| `src/supervisor_workflow/runs.py` | Starts, reads, and approves one run. |
+| `src/supervisor_workflow/cache.py` | Stores a short-lived run view in Redis. |
+| `src/supervisor_workflow/visualize.py` | Builds the mermaid graph text and path text. |
 | `src/supervisor_workflow/agents/approval.py` | Waits for a yes or no before the billing lookup. |
 | `src/supervisor_workflow/guardrails/retry.py` | Retries a failing call with backoff. |
 | `src/supervisor_workflow/guardrails/caps.py` | Stops a run at the step cap or cost cap. |
@@ -265,7 +291,7 @@ Later stages, still open:
 | `src/supervisor_workflow/agents/technical.py` | Looks up the issue in `data/technical.json`. |
 | `src/supervisor_workflow/agents/sales.py` | Looks up the plan in `data/sales.json`. |
 | `src/supervisor_workflow/llm/client.py` | Sends one prompt to Groq, retries a failed call, and returns the reply text plus token counts. |
-| `src/supervisor_workflow/config.py` | Reads Groq, Postgres, retry, and cap settings from `.env` or `env`. |
+| `src/supervisor_workflow/config.py` | Reads Groq, Postgres, retry, cap, and Redis settings from `.env` or `env`. |
 | `src/supervisor_workflow/prompts.py` | Loads prompt text from `prompts/`. |
 | `prompts/route_prompt.txt` | Tells the supervisor how to choose the next specialist. |
 | `src/supervisor_workflow/state.py` | Shared `WorkflowState` fields. |
@@ -274,6 +300,7 @@ Later stages, still open:
 | `data/billing.json` | Invoice `INV-1042`, charged twice. |
 | `data/technical.json` | Known login-loop issue. |
 | `data/sales.json` | Team plan price and seats. |
+| `data/routing_eval.json` | 30 requests with the expected specialist. |
 | `.env.example` | Placeholder Groq, Postgres, retry, and cap settings. Copy this to `.env`. |
 
 ## One request, file by file
@@ -321,8 +348,12 @@ prompts/route_prompt.txt                  Stage 2 routing rules
 data/billing.json                         invoice lookup for C-100
 data/technical.json                       login-loop lookup for C-100
 data/sales.json                           Team plan lookup for C-100
+data/routing_eval.json                    30 labeled routing requests
 src/supervisor_workflow/
-  config.py                               Groq, Postgres, retry, and cap settings
+  config.py                               Groq, Postgres, retry, cap, and Redis settings
+  cache.py                                Redis run cache
+  runs.py                                 start, read, and approve one run
+  api.py                                  FastAPI routes
   checkpoints.py                          PostgresSaver setup
   guardrails/retry.py                     retry with backoff
   guardrails/caps.py                      step and cost caps
@@ -337,6 +368,7 @@ src/supervisor_workflow/
   agents/billing.py                       invoice lookup node
   agents/technical.py                     issue lookup node
   agents/sales.py                         plan lookup node
+  visualize.py                            mermaid graph and path text
   agents/graph.py                         LangGraph loop, checkpoints, run, resume, and approval
 scripts/try_route.py                      Stage 2 routing check
 scripts/try_graph.py                      Stage 2 graph check
@@ -345,4 +377,7 @@ scripts/try_resume.py                     Stage 4 resume check
 scripts/try_retry.py                      Stage 5 retry check
 scripts/try_caps.py                       Stage 6 cap check
 scripts/try_approval.py                   Stage 7 approval check
+scripts/try_visualize.py                  Stage 8 graph check
+scripts/try_eval.py                       Stage 8 routing eval
+scripts/try_api.py                        Stage 9 API check
 ```

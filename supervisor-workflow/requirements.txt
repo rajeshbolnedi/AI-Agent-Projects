@@ -4,3 +4,6 @@ pydantic>=2.7
 langgraph>=0.4
 langgraph-checkpoint-postgres>=2.0
 psycopg[binary]>=3.2
+fastapi>=0.115
+uvicorn>=0.32
+redis>=5.0
