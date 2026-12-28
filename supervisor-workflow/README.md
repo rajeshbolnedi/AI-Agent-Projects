@@ -8,7 +8,7 @@ This project uses LangGraph, Pydantic, Groq, Postgres, FastAPI, and Redis. Speci
 
 ```mermaid
 flowchart LR
-    A[1. scripts/try_graph.py sends one customer request] --> B[2. run_request starts the compiled graph]
+    A[1. API or check script sends one customer request] --> B[2. start_run or run_request starts the compiled graph]
     B --> C[3. START enters the supervisor]
     C --> D{4. Step cap or cost cap already hit?}
     D -->|Yes| Z[Stop with the cap reason]
@@ -29,7 +29,8 @@ flowchart LR
     M --> N[13. route_next maps FINISH to END]
     Z --> N
     N --> O[14. Postgres keeps the last checkpoint for this thread_id]
-    O --> P[15. Script prints path, route reason, answer, cost, and saved state]
+    O --> R[15. Redis stores the short-lived run view]
+    R --> P[16. Caller reads status, path, answer, and source]
 ```
 
 ## Implementation flow
@@ -54,40 +55,42 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    TRY[scripts/try_graph.py] -->|1. request and customer_id| RUN[agents/graph.py run_request]
-    RUN -->|2. empty path and results| GRAPH[compiled StateGraph]
-    GRAPH -->|3. START| SUP[agents/supervisor.py]
-    SUP -->|4. load routing rules| PROMPT[prompts/route_prompt.txt]
+    API[api.py POST /runs] -->|1. request| RUNS[runs.py start_run]
+    TRY[scripts/try_api.py] --> API
+    RUNS -->|2. thread_id and request| RUN[agents/graph.py run_request]
+    RUN -->|3. empty path and results| GRAPH[compiled StateGraph]
+    GRAPH -->|4. START| SUP[agents/supervisor.py]
+    SUP -->|5. load routing rules| PROMPT[prompts/route_prompt.txt]
     PROMPT --> SUP
-    SUP -->|5. load settings| CFG[config.py]
+    SUP -->|6. load settings| CFG[config.py]
     CFG --> ENV[.env or env]
     ENV --> CFG
     CFG --> SUP
-    SUP -->|6. system prompt and request| LLM[llm/client.py]
+    SUP -->|7. system prompt and request| LLM[llm/client.py]
     LLM --> GROQ[Groq]
-    GROQ -->|7. JSON next_agent and reason| LLM
+    GROQ -->|8. JSON next_agent and reason| LLM
     LLM --> SUP
-    SUP -->|8. RouteDecision| ROUTE[agents/graph.py route_next]
-    ROUTE -->|9. billing| APPROVE[agents/approval.py]
-    APPROVE -->|10. yes| BILL[agents/billing.py]
-    ROUTE -->|9. technical| TECH[agents/technical.py]
-    ROUTE -->|9. sales| SALES[agents/sales.py]
+    SUP -->|9. RouteDecision| ROUTE[agents/graph.py route_next]
+    ROUTE -->|10. billing| APPROVE[agents/approval.py]
+    APPROVE -->|11. yes| BILL[agents/billing.py]
+    ROUTE -->|10. technical| TECH[agents/technical.py]
+    ROUTE -->|10. sales| SALES[agents/sales.py]
     BILL --> BDATA[data/billing.json]
     TECH --> TDATA[data/technical.json]
     SALES --> SDATA[data/sales.json]
     BDATA --> BILL
     TDATA --> TECH
     SDATA --> SALES
-    BILL -->|10. SpecialistResult| GRAPH
-    TECH -->|10. SpecialistResult| GRAPH
-    SALES -->|10. SpecialistResult| GRAPH
-    GRAPH -->|11. second supervisor visit| SUP
-    SUP -->|12. FINISH and answer| ROUTE
-    ROUTE -->|13. END| RUN
-    RUN -->|14. path, reason, answer| TRY
-    GRAPH -->|15. save checkpoint| PG[(Postgres)]
-    TRY -->|16. load_checkpoint thread_id| PG
-    PG -->|17. saved path and answer| TRY
+    BILL -->|12. SpecialistResult| GRAPH
+    TECH -->|12. SpecialistResult| GRAPH
+    SALES -->|12. SpecialistResult| GRAPH
+    GRAPH -->|13. second supervisor visit| SUP
+    SUP -->|14. FINISH and answer| ROUTE
+    ROUTE -->|15. END| RUN
+    GRAPH -->|16. save checkpoint| PG[(Postgres)]
+    RUNS -->|17. public run view| CACHE[cache.py]
+    CACHE --> REDIS[(Redis)]
+    RUNS -->|18. status, path, answer| API
 ```
 
 ## Design patterns
@@ -96,18 +99,22 @@ This project uses a small set of patterns. Each one has a job in the current cod
 
 ```mermaid
 flowchart LR
-    TRY[try_graph.py] --> FACADE[Facade: run_request]
+    API[api.py] --> RUNS[Facade: runs.py]
+    RUNS --> FACADE[run_request]
     FACADE --> GRAPH[StateGraph loop]
     GRAPH --> SUP[Supervisor router]
     SUP --> PROMPT[Routing prompt]
     SUP --> LLM[Groq client]
-    SUP --> BILL[Billing lookup]
+    SUP --> APPROVE[Approval gate]
+    APPROVE --> BILL[Billing lookup]
     SUP --> TECH[Technical lookup]
     SUP --> SALES[Sales lookup]
     BILL --> STATE[Shared WorkflowState]
     TECH --> STATE
     SALES --> STATE
     STATE --> GRAPH
+    RUNS --> CACHE[Cache-aside: Redis]
+    GRAPH --> PG[(Postgres checkpoints)]
 ```
 
 ### 1. Supervisor loop
@@ -124,11 +131,15 @@ On the first visit, `choose_specialist()` asks Groq for JSON. `parse_route_decis
 
 ### 4. Conditional routing
 
-`route_next()` reads `next_agent`. The map sends `billing`, `technical`, and `sales` to those nodes. It sends `FINISH` to `END`.
+`route_next()` reads `next_agent`. Billing goes to approval first. Technical and sales go to those nodes. `FINISH` goes to `END`.
 
 ### 5. Role cards
 
 `roles.py` names each agent's role, goal, tools, and output shape. `scripts/try_graph.py` prints those cards before the three sample runs.
+
+### 6. Caps, approval, and cache
+
+`cap_reason()` stops a long or expensive run. Approval pauses billing until a person says yes or no. `runs.py` reads Redis first and falls back to the Postgres checkpoint.
 
 ## Simple questions
 
@@ -136,7 +147,7 @@ On the first visit, `choose_specialist()` asks Groq for JSON. `parse_route_decis
 
 It answers one support request by sending it to the matching specialist.
 
-A billing request goes to billing. A login request goes to technical. A plan price request goes to sales. The supervisor then finishes with that specialist's answer.
+A billing request pauses for approval, then goes to billing. A login request goes to technical. A plan price request goes to sales. The supervisor then finishes with that specialist's answer. The same run can also start from FastAPI.
 
 ### 2. Why does the supervisor run twice?
 
@@ -156,7 +167,7 @@ The conditional map uses the key `"FINISH"`. Returning `END` would miss that key
 
 ### 6. Why is `llm/client.py` separate from the supervisor?
 
-The client only talks to Groq and returns text. The supervisor owns the routing rules, the JSON parse, and the `RouteDecision`. That split keeps the model call reusable for later stages.
+The client only talks to Groq and returns text plus token counts. The supervisor owns the routing rules, the JSON parse, and the `RouteDecision`. That split keeps the model call reusable for later stages.
 
 ### 7. Why does Stage 3 save checkpoints?
 
@@ -164,7 +175,7 @@ The client only talks to Groq and returns text. The supervisor owns the routing 
 
 ### 8. How does Stage 4 resume a stopped run?
 
-`run_request(..., interrupt_after=["billing"])` stops after billing and keeps the checkpoint. `resume_request()` opens the same `thread_id` and calls `invoke(None, config)`. That continues from the saved state. It does not send the original request again, so billing does not run a second time.
+`run_request(..., interrupt_after=["billing"], approval="yes")` approves billing, then stops after that node and keeps the checkpoint. `resume_request()` opens the same `thread_id` and calls `invoke(None, config)`. That continues from the saved state. It does not send the original request again, so billing does not run a second time.
 
 ### 9. How does Stage 5 handle a failed call?
 
@@ -242,6 +253,15 @@ Each graph run ends with `FINISH`. The route reason now comes from Groq.
 
 `try_api.py` should finish a technical request, pause a billing request, approve it, then show a Postgres read followed by a Redis read.
 
+To serve the API:
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m uvicorn supervisor_workflow.api:app --reload
+```
+
+Then `POST /runs`, `GET /runs/{thread_id}`, and `POST /runs/{thread_id}/approval` are available on the local server.
+
 ## How it was built
 
 1. Define each agent's role, the Pydantic shapes, and the shared graph state.
@@ -258,9 +278,7 @@ Each graph run ends with `FINISH`. The route reason now comes from Groq.
 12. Draw the graph and score 30 routing requests.
 13. Serve the workflow with FastAPI and cache runs in Redis.
 
-Later stages, still open:
-
-1. None. The project card stages for this rebuild are done.
+The project card stages for this rebuild are done.
 
 ## What each file does
 
@@ -301,14 +319,14 @@ Later stages, still open:
 | `data/technical.json` | Known login-loop issue. |
 | `data/sales.json` | Team plan price and seats. |
 | `data/routing_eval.json` | 30 requests with the expected specialist. |
-| `.env.example` | Placeholder Groq, Postgres, retry, and cap settings. Copy this to `.env`. |
+| `.env.example` | Placeholder Groq, Postgres, retry, cap, and Redis settings. Copy this to `.env`. |
 
 ## One request, file by file
 
 Example: `I was charged twice on my invoice.`
 
-1. **`scripts/try_graph.py`**  
-   The script calls `run_request()` with the request text.
+1. **`scripts/try_graph.py` or `api.py`**  
+   A check script or `POST /runs` starts the request. The API path goes through `runs.py`.
 
 2. **`agents/graph.py`**  
    `run_request()` builds the graph and starts with an empty `path` and empty `specialist_results`.
@@ -343,7 +361,7 @@ Example: `I was charged twice on my invoice.`
 ## Project files
 
 ```text
-.env.example                              placeholder Groq and Postgres settings
+.env.example                              placeholder Groq, Postgres, retry, cap, and Redis settings
 prompts/route_prompt.txt                  Stage 2 routing rules
 data/billing.json                         invoice lookup for C-100
 data/technical.json                       login-loop lookup for C-100
