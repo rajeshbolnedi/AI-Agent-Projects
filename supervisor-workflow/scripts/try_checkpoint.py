@@ -16,7 +16,7 @@ REQUEST = "I was charged twice on my invoice."
 
 def main() -> None:
     print("=== Stage 3: Postgres checkpoints ===\n")
-    result = run_request(REQUEST, thread_id=THREAD_ID)
+    result = run_request(REQUEST, thread_id=THREAD_ID, approval="yes")
     saved = load_checkpoint(THREAD_ID)
 
     print("THREAD:", THREAD_ID)

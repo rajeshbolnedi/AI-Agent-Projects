@@ -25,3 +25,4 @@ class WorkflowState(TypedDict, total=False):
     output_tokens: int
     cost_usd: float
     stop_reason: str
+    approved: bool

@@ -31,7 +31,7 @@ def main() -> None:
         print()
 
     for request in REQUESTS:
-        result = run_request(request)
+        result = run_request(request, approval="yes")
         print("REQUEST:", request)
         print("PATH:", " -> ".join(result.get("path") or []))
         print("ROUTE:", result.get("next_agent"), "|", result.get("route_reason"))

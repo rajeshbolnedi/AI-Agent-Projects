@@ -28,7 +28,7 @@ def main() -> None:
     print("=== Stage 5: retries, backoff, fallback, idempotency ===\n")
     client._ask_text_once = flaky_once
     try:
-        result = run_request(REQUEST, thread_id="stage5-retry-1")
+        result = run_request(REQUEST, thread_id="stage5-retry-1", approval="yes")
     finally:
         client._ask_text_once = real_once
 

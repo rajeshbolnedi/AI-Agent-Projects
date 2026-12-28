@@ -26,6 +26,7 @@ def main() -> None:
         REQUEST,
         thread_id=THREAD_ID,
         interrupt_after=["billing"],
+        approval="yes",
     )
     saved = load_checkpoint(THREAD_ID)
 

@@ -1,8 +1,8 @@
 # Supervisor Multi-Agent Workflow
 
-Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 built that graph. Stage 2 lets Groq make the routing decision. Stage 3 saves a Postgres checkpoint after each node. Stage 4 stops a run and resumes it from that checkpoint. Stage 5 retries a failed call, falls back when routing still fails, and writes each specialist result once. Stage 6 stops a run that takes too many steps or spends too much.
+Learning rebuild of a support desk. A supervisor reads one customer request and sends it to billing, technical, or sales. The specialist looks up a local record and returns to the supervisor. Stage 1 built that graph. Stage 2 lets Groq make the routing decision. Stage 3 saves a Postgres checkpoint after each node. Stage 4 stops a run and resumes it from that checkpoint. Stage 5 retries a failed call, falls back when routing still fails, and writes each specialist result once. Stage 6 stops a run that takes too many steps or spends too much. Stage 7 pauses before billing until a person approves or rejects that lookup.
 
-This project uses LangGraph, Pydantic, Groq, and Postgres. Specialists still look up local JSON files. Human approval and the rest of the project card come later.
+This project uses LangGraph, Pydantic, Groq, and Postgres. Specialists still look up local JSON files. Graph visualization and the rest of the project card come later.
 
 ## System flow
 
@@ -16,18 +16,20 @@ flowchart LR
     E -->|No| F[6. Supervisor loads route_prompt.txt and asks Groq]
     F --> G[7. Parse the reply into RouteDecision and add token cost]
     G --> H{8. Which specialist?}
-    H -->|billing| I[9. Billing looks up data/billing.json]
-    H -->|technical| J[9. Technical looks up data/technical.json]
-    H -->|sales| K[9. Sales looks up data/sales.json]
-    I --> L[10. Specialist appends its result and returns to the supervisor]
+    H -->|billing| Q[9. Approval pauses and waits for yes or no]
+    Q -->|yes| I[10. Billing looks up data/billing.json]
+    Q -->|no| Z
+    H -->|technical| J[10. Technical looks up data/technical.json]
+    H -->|sales| K[10. Sales looks up data/sales.json]
+    I --> L[11. Specialist appends its result and returns to the supervisor]
     J --> L
     K --> L
     L --> C
-    E -->|Yes| M[11. Supervisor writes FINISH and copies the specialist summary]
-    M --> N[12. route_next maps FINISH to END]
+    E -->|Yes| M[12. Supervisor writes FINISH and copies the specialist summary]
+    M --> N[13. route_next maps FINISH to END]
     Z --> N
-    N --> O[13. Postgres keeps the last checkpoint for this thread_id]
-    O --> P[14. Script prints path, route reason, answer, cost, and saved state]
+    N --> O[14. Postgres keeps the last checkpoint for this thread_id]
+    O --> P[15. Script prints path, route reason, answer, cost, and saved state]
 ```
 
 ## Implementation flow
@@ -43,7 +45,8 @@ flowchart LR
     S7 --> S8[8. Stop after a node and resume from the checkpoint]
     S8 --> S9[9. Retry failed calls, fall back, and write each result once]
     S9 --> S10[10. Stop a run at the step cap or cost cap]
-    S10 --> S11[11. Later: approval, API, and evals]
+    S10 --> S11[11. Pause before billing and wait for approval]
+    S11 --> S12[12. Later: visualization, API, and evals]
 ```
 
 ## File flow
@@ -64,7 +67,8 @@ flowchart LR
     GROQ -->|7. JSON next_agent and reason| LLM
     LLM --> SUP
     SUP -->|8. RouteDecision| ROUTE[agents/graph.py route_next]
-    ROUTE -->|9. billing| BILL[agents/billing.py]
+    ROUTE -->|9. billing| APPROVE[agents/approval.py]
+    APPROVE -->|10. yes| BILL[agents/billing.py]
     ROUTE -->|9. technical| TECH[agents/technical.py]
     ROUTE -->|9. sales| SALES[agents/sales.py]
     BILL --> BDATA[data/billing.json]
@@ -169,7 +173,11 @@ The client only talks to Groq and returns text. The supervisor owns the routing 
 
 Before a node does more work, `cap_reason()` checks `path` length against `MAX_STEPS` and `cost_usd` against `MAX_COST_USD`. Groq token counts are turned into a cost after each successful routing call. If either cap is hit, the run writes `FINISH` and a stop reason.
 
-## Run the Stage 6 checks
+### 11. How does Stage 7 wait for approval?
+
+Billing is the sensitive step. After the supervisor chooses billing, the graph goes to the approval node. `interrupt()` pauses the run and keeps the checkpoint. `resume_request(..., approval="yes")` continues to billing. `approval="no"` stops the run with `Stopped: billing was not approved.`
+
+## Run the Stage 7 checks
 
 ```powershell
 cd "c:\AI Agents\supervisor-workflow"
@@ -189,6 +197,7 @@ python scripts/try_checkpoint.py
 python scripts/try_resume.py
 python scripts/try_retry.py
 python scripts/try_caps.py
+python scripts/try_approval.py
 ```
 
 `try_route.py` should print:
@@ -199,7 +208,7 @@ python scripts/try_caps.py
 
 `try_graph.py` should print three paths:
 
-- `supervisor -> billing -> supervisor`
+- `supervisor -> approval -> billing -> supervisor`
 - `supervisor -> technical -> supervisor`
 - `supervisor -> sales -> supervisor`
 
@@ -207,11 +216,13 @@ Each graph run ends with `FINISH`. The route reason now comes from Groq.
 
 `try_checkpoint.py` should print a live path and a saved path that match, plus `SAVED NEXT: FINISH`.
 
-`try_resume.py` should stop at `supervisor -> billing`, then resume to `supervisor -> billing -> supervisor` with the invoice answer.
+`try_resume.py` should stop at `supervisor -> approval -> billing`, then resume to `supervisor -> approval -> billing -> supervisor` with the invoice answer.
 
 `try_retry.py` should show `GROQ CALLS: 2`, one specialist result, and the invoice answer.
 
 `try_caps.py` should show a normal invoice answer, then `Stopped: step cap reached.` and `Stopped: cost cap reached.`
+
+`try_approval.py` should pause after `supervisor`, finish with the invoice answer after `yes`, and stop with `Stopped: billing was not approved.` after `no`.
 
 ## How it was built
 
@@ -225,11 +236,12 @@ Each graph run ends with `FINISH`. The route reason now comes from Groq.
 8. Stop after billing, then resume the same `thread_id` from the last checkpoint.
 9. Retry failed calls, fall back to technical, and write each specialist result once.
 10. Stop a run that hits the step cap or the cost cap.
+11. Pause before billing and wait for a yes or no.
 
 Later stages, still open:
 
-1. Add human approval.
-2. Add graph visualization, a 30-request routing eval, FastAPI, and Redis.
+1. Add graph visualization and a 30-request routing eval.
+2. Add FastAPI and Redis.
 
 ## What each file does
 
@@ -241,10 +253,12 @@ Later stages, still open:
 | `scripts/try_resume.py` | Stops after billing, then resumes the same `thread_id`. |
 | `scripts/try_retry.py` | Forces the first Groq call to fail, then checks the retry. |
 | `scripts/try_caps.py` | Checks a normal run, then the step cap and cost cap. |
+| `scripts/try_approval.py` | Pauses before billing, then approves one run and rejects another. |
+| `src/supervisor_workflow/agents/approval.py` | Waits for a yes or no before the billing lookup. |
 | `src/supervisor_workflow/guardrails/retry.py` | Retries a failing call with backoff. |
 | `src/supervisor_workflow/guardrails/caps.py` | Stops a run at the step cap or cost cap. |
 | `src/supervisor_workflow/agents/specialist.py` | Writes a specialist result once. |
-| `src/supervisor_workflow/agents/graph.py` | Builds the graph, saves checkpoints, runs one request, and resumes a stopped run. |
+| `src/supervisor_workflow/agents/graph.py` | Builds the graph, saves checkpoints, runs one request, resumes a stopped run, and continues after approval. |
 | `src/supervisor_workflow/checkpoints.py` | Opens PostgresSaver and creates the checkpoint tables. |
 | `src/supervisor_workflow/agents/supervisor.py` | Asks Groq for a `RouteDecision`, records token cost, falls back to technical, or finishes after a specialist result. |
 | `src/supervisor_workflow/agents/billing.py` | Looks up the invoice in `data/billing.json`. |
@@ -282,19 +296,22 @@ Example: `I was charged twice on my invoice.`
    `parse_route_decision()` reads the JSON and writes `next_agent="billing"` plus the model reason.
 
 6. **`agents/graph.py`**  
-   `route_next()` reads `billing`. The map sends the run to the billing node.
+   `route_next()` reads `billing`. The map sends the run to the approval node.
 
-7. **`agents/billing.py`**  
+7. **`agents/approval.py`**  
+   Approval pauses and waits for a yes or no. The earlier check scripts pass `approval="yes"`, so billing can continue.
+
+8. **`agents/billing.py`**  
    Billing loads `data/billing.json` for `C-100`, writes the invoice summary, and appends `billing` to `path`.
 
-8. **`agents/supervisor.py`**  
+9. **`agents/supervisor.py`**  
    The second visit sees the billing result. It copies the summary into `answer` and writes `next_agent="FINISH"`.
 
-9. **`agents/graph.py`**  
-   `route_next()` returns `FINISH`. The map sends the run to `END`.
+10. **`agents/graph.py`**  
+    `route_next()` returns `FINISH`. The map sends the run to `END`.
 
-10. **Back to `scripts/try_graph.py`**  
-    The script prints `supervisor -> billing -> supervisor`, the route reason, and the invoice answer.
+11. **Back to `scripts/try_graph.py`**  
+    The script prints `supervisor -> approval -> billing -> supervisor`, the route reason, and the invoice answer.
 
 ## Project files
 
@@ -315,15 +332,17 @@ src/supervisor_workflow/
   state.py                                shared graph state
   llm/client.py                           Groq chat call with retry and token counts
   agents/supervisor.py                    Groq router, cost tracking, fallback, and finish step
+  agents/approval.py                      pause before billing and wait for yes or no
   agents/specialist.py                    write each specialist result once
   agents/billing.py                       invoice lookup node
   agents/technical.py                     issue lookup node
   agents/sales.py                         plan lookup node
-  agents/graph.py                         LangGraph loop, checkpoints, run, and resume
+  agents/graph.py                         LangGraph loop, checkpoints, run, resume, and approval
 scripts/try_route.py                      Stage 2 routing check
 scripts/try_graph.py                      Stage 2 graph check
 scripts/try_checkpoint.py                 Stage 3 checkpoint check
 scripts/try_resume.py                     Stage 4 resume check
 scripts/try_retry.py                      Stage 5 retry check
 scripts/try_caps.py                       Stage 6 cap check
+scripts/try_approval.py                   Stage 7 approval check
 ```

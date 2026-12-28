@@ -36,7 +36,7 @@ def show(title: str, result: dict) -> None:
 def main() -> None:
     print("=== Stage 6: step and cost caps ===\n")
 
-    normal = run_request(REQUEST, thread_id=f"stage6-normal-{uuid.uuid4()}")
+    normal = run_request(REQUEST, thread_id=f"stage6-normal-{uuid.uuid4()}", approval="yes")
     show("NORMAL RUN", normal)
 
     config.get_settings = with_caps(max_steps=0)
